@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MrRoxandi/Sentinel/main/assets/sentinel-logo.webp" width="150" alt="Sentinel logo">
+  <img src="https://raw.githubusercontent.com/MrRoxandi/Sentinel/main/assets/sentinel-logo.png" width="150" alt="Sentinel logo">
 </p>
 
 <h1 align="center">Sentinel</h1>
@@ -15,7 +15,7 @@
   <img alt="Java" src="https://img.shields.io/badge/Java-21-orange">
 </p>
 
-![Sentinel banner](https://raw.githubusercontent.com/MrRoxandi/Sentinel/main/assets/sentinel-banner.webp)
+![Sentinel banner](https://raw.githubusercontent.com/MrRoxandi/Sentinel/main/assets/sentinel-banner.png)
 
 ## What it does
 
@@ -67,12 +67,12 @@ Requires Java 21 and either Velocity 3.4+ or Paper 1.21.x / 26.x (26.x servers n
 On first start the plugin writes four files to its data directory (`plugins/sentinel/` on
 Velocity, `plugins/Sentinel/` on Paper):
 
-| File | Contents |
-| --- | --- |
-| `config.yml` | Storage, authentication policies, sessions, rates, bans, localization |
-| `messengers.yml` | Tokens, Discord command scope and `allowed-guilds`, Telegram and VK |
-| `roles.yml` | Discord role and nickname rules |
-| `lang/en.yml`, `lang/ru.yml` | Messages |
+| File                         | Contents                                                              |
+| ---------------------------- | --------------------------------------------------------------------- |
+| `config.yml`                 | Storage, authentication policies, sessions, rates, bans, localization |
+| `messengers.yml`             | Tokens, Discord command scope and `allowed-guilds`, Telegram and VK   |
+| `roles.yml`                  | Discord role and nickname rules                                       |
+| `lang/en.yml`, `lang/ru.yml` | Messages                                                              |
 
 `/sentinel reload` validates the files first and applies nothing when they are invalid.
 
@@ -82,8 +82,8 @@ The server language is set in `config.yml`:
 
 ```yaml
 localization:
-  default-locale: en
-  use-client-locale: true
+    default-locale: en
+    use-client-locale: true
 ```
 
 `lang/ru.yml` is a complete Russian translation and can be used as a template for another
