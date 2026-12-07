@@ -38,7 +38,7 @@ First release of the Kotlin rewrite.
 - `channels.disabled`, `required-capability`, account locale via `/sentinel lang`.
 - Paper standalone: in-world frozen hold, same config/storage/channels as Velocity.
 - Addon loader (`addons/*.jar`), `sentinel_channel_data`, `AuthIntegration` API.
-- Paper command set and self-contained jar.
+- Paper command set and self-contained jar for Paper 1.21 through 26.3.
 - Cluster mode: messenger leader election and remote session revocation.
 - AuthMe (Paper) and LimboAuth (Velocity) primary-auth bridges, consulted before 2FA;
   password change through the plugin API.

@@ -1,10 +1,8 @@
-# Roles and groups: proposed syntax
+# Roles and groups
 
-Status: implemented, including `direction: both`. This page is both the reference for the
-current `roles.yml` and a place to review the next steps. Conditions `linked`, `2fa-active`,
-`group`, `permission`, `recent-login` and `placeholder` are evaluated through the LuckPerms
-and MiniPlaceholders bridges on Velocity; Paper's PlaceholderAPI bridge arrives with the
-Paper adapter.
+Reference for `roles.yml`. The `group`, `permission` and `placeholder` conditions are
+evaluated through the LuckPerms and MiniPlaceholders bridges on Velocity; PlaceholderAPI on
+Paper is not supported.
 
 ## Goals
 
@@ -20,7 +18,7 @@ Paper adapter.
 
 ```yaml
 sync-interval: 6h          # background reconciliation
-direction: game-to-discord # game-to-discord | both (reserved)
+direction: game-to-discord # game-to-discord | both
 nickname:
   enabled: true
   format: "{minecraft}"    # {minecraft}, {discord}
@@ -151,24 +149,6 @@ through the LuckPerms bridge.
   When LuckPerms is absent the bridge reports no groups and mutations return `false`.
 - **MiniPlaceholders** on Velocity: resolves `<tag>` and the PAPI-like `%tag%` alias to
   plain text. When absent, placeholder conditions are false.
-- **PlaceholderAPI** on Paper: pending with the Paper adapter.
-
-## What is still open
-
-These are the review points for the next iteration:
-
-- **PlaceholderAPI on Paper**: the MiniPlaceholders bridge covers Velocity; Paper needs its
-  own PlaceholderAPI adapter with the Paper platform.
-- **Live recalculation**: listen to LuckPerms `UserDataRecalculateEvent` with a 5 s debounce
-  instead of waiting for the interval.
-- **Temporary roles**: `give: { ..., for: 7d }` could grant a role until a date, stored in
-  `sentinel_role_grants.expires_at`. Useful for events and trials.
-- **Priorities**: when two rules disagree, a `priority` on the rule would make `take` and
-  `give` deterministic instead of "take wins".
-- **Per-guild overrides**: a `guilds:` block could set a different nickname format or
-  disable sync for one guild.
-- **Dry run**: `/sentinel roles check <player>` printing the diff without applying it.
-- **Audit**: every add/remove should land in `sentinel_audit` with the rule that caused it.
 
 ## Example: server whitelist
 

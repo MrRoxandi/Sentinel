@@ -52,7 +52,7 @@ plugin for a single server.
 
 ## Installation
 
-Requires Java 21 and either Velocity 3.4+ or Paper 1.21+.
+Requires Java 21 and either Velocity 3.4+ or Paper 1.21.x / 26.x (26.x servers need Java 25).
 
 1. Download the jar for your platform from the
    [releases page](https://github.com/MrRoxandi/Sentinel/releases):
