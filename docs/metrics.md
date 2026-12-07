@@ -1,0 +1,39 @@
+# Metrics
+
+Sentinel keeps a small in-process registry and can expose it as Prometheus text. The
+endpoint is off by default and binds to loopback:
+
+```yaml
+metrics:
+  enabled: false
+  bind: 127.0.0.1
+  port: 9100
+  path: /metrics
+```
+
+```bash
+curl http://127.0.0.1:9100/metrics
+```
+
+## What is exported
+
+| Name | Type | Meaning |
+|------|------|---------|
+| `sentinel_active_players` | gauge | Player actors currently tracked by the node |
+| `sentinel_challenges_total` | counter | Login cards sent to messengers |
+| `sentinel_prompt_delivery_millis` | summary | Time spent handing a card to the channels |
+| `sentinel_decisions_<outcome>_total` | counter | Player decisions: `approved`, `denied`, `banned`, `expired`, `cancelled`, `disconnected` |
+| `sentinel_sessions_granted_total` | counter | Sessions actually written to storage |
+| `sentinel_login_confirm_millis` | summary | Time from the card being created until the session is granted |
+
+There are no per-player labels, so the output cannot be used to enumerate accounts. The
+registry lives in memory: counters start from zero on every restart, which is normal for a
+Prometheus scrape target.
+
+## Notes
+
+- The endpoint is plain HTTP. Put it behind a private network or a reverse proxy with TLS
+  when it is not loopback.
+- A failure to bind the port is logged and does not disable the plugin.
+- `sentinel_decisions_*` counts the card outcome; `sentinel_sessions_granted_total` can be
+  lower when the account epoch changed between the decision and the grant.

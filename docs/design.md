@@ -4,9 +4,8 @@ Sentinel is a second factor for Minecraft logins. A player confirms a connection
 messenger they already use — Discord, Telegram or VK — and Sentinel issues a trusted
 session for the device, so the same network does not ask again until the session expires.
 
-This document describes the target architecture. It is the reference for the code in this
-repository, not an installation guide: the plugin is in early development, and the current
-tree is the module skeleton described under [Architecture](#architecture).
+This document describes the architecture. It is the reference for the code in this
+repository, not an installation guide.
 
 ## Goals
 
@@ -63,7 +62,7 @@ graph TD
 | `sentinel-messenger-discord` | JDA client, slash commands, roles, nicknames |
 | `sentinel-messenger-telegram` | Bot API client, inline keyboards |
 | `sentinel-messenger-vk` | Community API client, callback keyboards |
-| `sentinel-velocity` | Proxy gate, limbo waiting screen, commands, placeholders |
+| `sentinel-velocity` | Proxy gate, waiting backend, commands, placeholders |
 | `sentinel-paper` | Standalone gate, login dialog, commands, placeholders |
 
 The build produces `Sentinel-Velocity-<version>.jar` and `Sentinel-Paper-<version>.jar`.
@@ -76,9 +75,9 @@ Both target Java 21.
 2. If the player is not linked and 2FA is optional for them, the connection continues. If
    2FA is required for their group, the player is kicked with instructions.
 3. If a valid session covers this network, the connection continues without a challenge.
-4. Otherwise the player is held in limbo (Velocity) or in the configuration phase (Paper),
-   and a card with the address, server, client and expiry time is sent to every linked
-   channel that has notifications enabled.
+4. Otherwise the player is moved to the configured waiting backend (Velocity) or held in
+   the connection configuration phase (Paper), and a card with the address, server, client
+   and expiry time is sent to every linked channel that has notifications enabled.
 5. The first valid decision closes the remaining cards and either releases the player or
    disconnects them. A deny can also ban the network.
 6. An approval issues a session bound to the network prefix: `/32` for IPv4, `/64` for
@@ -149,6 +148,16 @@ not changed, which both locks the row and validates the grant. Unlinking and rev
 increment the epoch, so an approval that started earlier fails instead of recreating a
 session.
 
+## Paper (standalone)
+
+Paper is for standalone servers without a proxy. The plugin joins the player normally and
+holds them in a sky hold: adventure mode, flight, blindness, movement/chat/commands blocked,
+with the card sent to every linked channel. After approval the saved location, game mode and
+flight state are restored. This is the in-world fallback from the design; the
+configuration-phase dialog adapter is the next Paper iteration. The Paper jar is
+self-contained (Kotlin, coroutines, Exposed and drivers are shaded) and reads the same
+`config.yml`, `messengers.yml`, `roles.yml` and `lang/` files.
+
 ## Channels
 
 A channel is any way to confirm a login: a built-in messenger, a TOTP app, e-mail, or a
@@ -181,10 +190,145 @@ Velocity is the main target for a network: Sentinel sits in front of the backend
 lets a verified connection through. The gate checks once per connection, so switching
 between servers afterwards does not touch the database.
 
-Paper is for standalone servers without a proxy. The player is held in the connection
-configuration phase with a dialog that explains where the request was sent and offers
-"send again" and "disconnect". A fallback in-world mode exists for setups where another
-plugin already owns that phase.
+While a login is waiting for confirmation, the player is moved to the backend named by
+`authentication.waiting-server`; the target server is remembered and joined after approval.
+The waiting room never goes through the gate itself.
+
+Paper is for standalone servers without a proxy. The current implementation uses the
+in-world hold described above; the configuration-phase dialog is the next iteration for
+servers that want the player to stay out of the world.
+
+## Country risk
+
+Before the state machine runs, `AuthInspector` asks the optional local GeoLite2 lookup for
+the country of the connection. The granted session stores that two-letter code
+(`sentinel_sessions.country`, schema v6). With `authentication.challenge-when.new-country`
+enabled, a valid session from a different country produces the usual `ChallengeNeeded`
+verdict instead of a silent pass; the prompt and the `login.challenge` audit row carry the
+country, never the address. The check fails open when either side of the comparison is
+unknown. See [geoip.md](geoip.md).
+
+## Per-server access rules
+
+`config.yml` can restrict a backend beyond 2FA. The rule is checked before the session and
+before the challenge, so a player who does not satisfy it is refused with the configured
+message instead of being asked for a button press:
+
+```yaml
+access:
+  servers:
+    rp-main:
+      require-link: discord
+      require-discord-role: { guild: "123456789012345678", role: "555555555555555555" }
+      deny-message-key: access.interview-required
+    lobby:
+      require-link: none
+```
+
+`require-link` names a channel that must be linked; `require-discord-role` asks the Discord
+gateway whether the linked Discord account is a member with that role. `default` is used
+when the target server has no entry. The message key is arbitrary and lives in
+`lang/<locale>.yml`; `access.interview-required` is the default.
+
+Discord account changes are restricted separately. `messengers.yml` has both `guilds`
+(where slash commands are registered in guild scope) and `allowed-guilds` (from which
+guilds `/link`, `/unlink`, `/recovery`, `/notifications` and `/sentinel` are accepted).
+When `allowed-guilds` is empty it falls back to `guilds`; when both are empty there is no
+restriction. DM cards and buttons still work after linking, because the decision is tied to
+the delivered card, not to a guild.
+
+## Roles and groups
+
+`roles.yml` maps player facts to Discord roles. Rules can use `linked`, `2fa-active`,
+`group:<name>`, `permission:<node>`, `recent-login:<duration>` and `placeholder:<expr>`,
+composed with `any`/`all`/`not`. Reusable `groups` with `inherit` keep a network's file
+readable, and `give`/`take` accept a role, a group or a list.
+
+Sentinel only removes roles listed in `sentinel_role_grants`, so a moderator's manual role
+survives. A failed add is not recorded and is retried on the next run. Reconciliation runs
+on link, on an approved login, on `/sentinel roles sync [player]` and every
+`sync-interval`; runs for one player are serialized.
+
+With `direction: both` a role granted manually in Discord grants a LuckPerms group through
+the `reverse` list, which is how an interview role opens a backend. Sentinel skips roles it
+granted itself in that direction, so a game-side group never becomes permanent. Groups and
+permissions come from the LuckPerms bridge, placeholders from MiniPlaceholders on Velocity.
+The full syntax, semantics and the open review points are in
+[roles-syntax.md](roles-syntax.md).
+
+## Observability and safety
+
+- Rate limits from `config.yml` are enforced at the gate (`per-player`, `per-network`),
+  for channel decisions (`per-channel-account`) and for `/2fa resend`
+  (`prompt-cooldown`). A refusal does not spend another limiter's token.
+- `sessions.sliding` extends a session on every successful login; the session is still
+  bound to its network prefix.
+- Audit rows older than `audit.retention` are pruned in the background.
+- Every audit action is also sent to channels that declare `AUDIT_SINK` and have an audit
+  destination configured (`audit-channel`, `audit-chat`, `audit-peer`).
+- `channels.disabled` skips a channel at startup and `channels.required-capability`
+  decides whether a link counts as 2FA for `required-for`.
+- The account locale is stored by `/sentinel lang`; messages fall back to the client locale
+  when `localization.use-client-locale` is true.
+
+## Discord Linked Roles
+
+`discord.linked-roles` publishes `sentinel_linked`, `sentinel_linked_since`,
+`sentinel_sessions` and `sentinel_frozen` as role connection metadata. Values are written only
+with a member's OAuth2 token from `/linked-roles`; the token is stored encrypted and reused on
+link, approval, freeze, revoke and unlink. Registration and pushes are best-effort and never
+block a login. See [linked-roles.md](linked-roles.md).
+
+## Metrics
+
+`Metrics` counts challenges, decisions, grants, prompt delivery time and the time to confirm,
+plus the number of tracked player actors. `metrics.enabled` starts a small Prometheus
+endpoint on the configured loopback address. No player labels are exported. See
+[metrics.md](metrics.md).
+
+## Login history
+
+`/2fa history` and the channel `/history` command read the last 20 rows of
+`sentinel_audit`. Addresses are masked before they are written; no full IP is stored in a
+history row. See [history.md](history.md).
+
+## Second-admin approval
+
+For groups in `authentication.four-eyes.groups` a new-network login needs the player and a
+second admin. The player card moves to `AwaitingApproval`; a service card in
+`messengers.yml` `discord.service-channel` is approved by a member with an `admin-roles`
+role. `sentinel_pending_approvals` stores the request. See [four-eyes.md](four-eyes.md).
+
+## Account freeze and stolen account
+
+A frozen account is refused before the session and before the card, even with a valid
+session. The flag lives in `sentinel_account_flags` with the reason and the actor that set
+it.
+
+- `/sentinel freeze <player> [reason]` — admin freeze plus audit.
+- `/sentinel unfreeze <player>`.
+- `/sentinel stolen <player>` — freeze, revoke every session, ban the current network if the
+  player is online, write `account.stolen` to audit and publish the revocation to the
+  cluster.
+- Self-service in Discord/Telegram/VK: `/freeze`, `/unfreeze`; the same action through
+  `ChannelContext.setFrozen`.
+- The login kick uses `auth.frozen` with the stored reason.
+
+## Primary authentication
+
+Sentinel never owns the primary password. An `AuthIntegration` (built-in AuthMe on Paper,
+LimboAuth on Velocity, or an addon) reports whether the player finished the primary login
+and exposes a password change through its API. The gate starts only after that answer is
+true, and no password is ever sent as a command string. See
+[auth-integrations.md](auth-integrations.md).
+
+## Cluster
+
+`cluster.enabled` turns on lease-based leader election and a cross-node event queue.
+`sentinel_leases` elects one messenger node; `sentinel_events` plus
+`sentinel_event_acks` fan out session revocations to every proxy exactly once. Channels
+start only while this node holds the lease. See [cluster.md](cluster.md) for the protocol
+and limitations.
 
 ## Configuration and localization
 
@@ -194,14 +338,15 @@ reload never changes the running behaviour:
 | File | Contents |
 | --- | --- |
 | `config.yml` | Storage, policies, sessions, linking, rate limits, bans, localization, cluster |
-| `messengers.yml` | Tokens and settings for Discord, Telegram, VK |
+| `messengers.yml` | Tokens, Discord `guilds`/`allowed-guilds`, Telegram and VK settings |
 | `roles.yml` | Role and nickname synchronization rules |
-| `lang/<locale>.yml` | All messages, in MiniMessage |
+| `lang/<locale>.yml` | All messages, in MiniMessage; see [messages.md](messages.md) |
 
 Messages are selected by the account locale, then the player's client locale, then
 `localization.default-locale`. A translation may be partial: missing keys fall back to
 `lang/en.yml`. Shipped locales are `en` and `ru`; a server can add its own file without a
-code change, and players choose a locale with `/sentinel lang`.
+code change, and players choose a locale with `/sentinel lang`. The full key reference is
+in [messages.md](messages.md).
 
 ```yaml
 localization:
@@ -211,26 +356,14 @@ localization:
 
 ## Packaging
 
-- **Velocity**: one shadow jar. Libraries are relocated under `dev.roxandi.sentinel.libs`
-  except the proxy API, Kotlin and coroutines, which the proxy and addons must share as
-  single classes. JDBC drivers are loaded on demand from `plugins/sentinel/libs`.
-- **Paper**: a light jar with `paper-plugin.yml` and a library resolver that downloads the
-  runtime dependencies at startup.
+- **Velocity**: one self-contained shadow jar with the JDBC drivers. Cloud, Caffeine,
+  Configurate, Exposed and HikariCP are relocated under `dev.roxandi.sentinel.libs`.
+  LuckPerms, MiniPlaceholders and LimboAuth are optional dependencies.
+- **Paper**: one self-contained shadow jar with `plugin.yml`; Cloud and MCCoroutine are
+  relocated. AuthMe is a soft dependency.
 
 ## Testing
 
 The reducer is pure, so the whole state machine is tested without a server, database or
-messenger. Storage and API clients are covered by integration tests (Testcontainers for
-MariaDB and PostgreSQL, fake HTTP servers for Telegram and VK). Every locale file must
+messenger. Storage is covered by integration tests on SQLite and H2. Every locale file must
 contain all keys of `en.yml`; a test enforces it.
-
-## Roadmap
-
-1. Skeleton, version catalog, CI, `sentinel-api`, configuration and localization.
-2. Core and storage: reducer, actors, effects, schema, migrations, rate limits, bans.
-3. Velocity and Discord: the MVP that replaces the previous plugin.
-4. Roles and per-server access rules.
-5. Telegram and VK.
-6. Paper standalone.
-7. Cluster mode, account freeze, "account stolen", second-admin approval, risk rules,
-   metrics.

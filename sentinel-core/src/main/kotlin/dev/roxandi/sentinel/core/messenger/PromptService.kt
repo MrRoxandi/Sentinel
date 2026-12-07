@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Roxandi
+
+package dev.roxandi.sentinel.core.messenger
+
+import dev.roxandi.sentinel.api.ChannelAccount
+import dev.roxandi.sentinel.api.ChannelId
+import dev.roxandi.sentinel.api.ChallengeId
+import dev.roxandi.sentinel.api.Decision
+import dev.roxandi.sentinel.api.DeliveryRef
+import dev.roxandi.sentinel.api.LoginPrompt
+import dev.roxandi.sentinel.api.PromptOutcome
+import dev.roxandi.sentinel.api.channel.AuthChannel
+import dev.roxandi.sentinel.core.config.SentinelConfig
+import dev.roxandi.sentinel.core.model.Challenge
+import dev.roxandi.sentinel.core.net.Networks
+import dev.roxandi.sentinel.core.port.LinksPort
+import dev.roxandi.sentinel.core.port.PromptRecord
+import dev.roxandi.sentinel.core.port.PromptsPort
+import java.time.Clock
+import java.time.Instant
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** The channels that are currently loaded, by id. */
+class ChannelRegistry {
+    private val channels = ConcurrentHashMap<ChannelId, AuthChannel>()
+
+    fun register(channel: AuthChannel): Boolean = channels.putIfAbsent(channel.id, channel) == null
+
+    fun get(id: ChannelId): AuthChannel? = channels[id]
+
+    fun all(): List<AuthChannel> = channels.values.toList()
+
+    fun remove(id: ChannelId) {
+        channels.remove(id)
+    }
+}
+
+/** One delivered card, kept so a later decision can close it. */
+data class Delivery(
+    val channel: ChannelId,
+    val account: ChannelAccount,
+    val ref: DeliveryRef,
+    val prompt: LoginPrompt,
+)
+
+/**
+ * Sends a login card to every linked channel and closes it once the decision is known.
+ *
+ * Delivery to one channel is best effort: a broken channel is skipped, and the reducer
+ * applies `failure-policy.messengers` only when nothing at all was delivered.
+ */
+class PromptService(
+    private val channels: ChannelRegistry,
+    private val links: LinksPort,
+    private val journal: PromptsPort,
+    private val config: () -> SentinelConfig,
+    private val clock: Clock = Clock.systemUTC(),
+    private val localeOf: suspend (dev.roxandi.sentinel.core.model.PlayerId) -> String? = { null },
+) {
+    private val delivered = ConcurrentHashMap<ChallengeId, List<Delivery>>()
+    private val owners = ConcurrentHashMap<ChallengeId, dev.roxandi.sentinel.core.model.PlayerId>()
+
+    fun ownerOf(challengeId: ChallengeId): dev.roxandi.sentinel.core.model.PlayerId? = owners[challengeId]
+
+    suspend fun send(challenge: Challenge): Boolean = coroutineScope {
+        owners[challenge.id] = challenge.connection.playerId
+        val cfg = config()
+        val linked = links.forPlayer(challenge.connection.playerId).filter { it.notify }
+        val accountLocale = localeOf(challenge.connection.playerId)
+        val locale = accountLocale
+            ?: if (cfg.localization.useClientLocale) challenge.connection.clientLocale else null
+            ?: cfg.localization.defaultLocale
+
+        val prompt = LoginPrompt(
+            challengeId = challenge.id,
+            player = challenge.connection.username,
+            maskedAddress = if (cfg.security.maskAddressInPrompts) {
+                Networks.masked(challenge.connection.address)
+            } else {
+                Networks.display(challenge.connection.address)
+            },
+            server = challenge.connection.targetServer,
+            geo = challenge.country,
+            client = challenge.connection.clientBrand,
+            expiresAt = challenge.expiresAt,
+            actions = buildList {
+                add(Decision.APPROVE)
+                add(Decision.APPROVE_AND_TRUST)
+                add(Decision.DENY)
+                if (cfg.security.ipBan.enabled) add(Decision.BAN)
+            },
+            locale = Locale.forLanguageTag(locale),
+        )
+
+        val results = linked.map { link ->
+            val channel = channels.get(link.channel)
+            if (channel == null) {
+                null
+            } else {
+                async {
+                    runCatching {
+                        withTimeoutOrNull(DELIVERY_TIMEOUT_MS) {
+                            val account = ChannelAccount(link.channel, link.externalId)
+                            channel.deliver(account, prompt)?.let { Delivery(link.channel, account, it, prompt) }
+                        }
+                    }.getOrNull()
+                }
+            }
+        }.mapNotNull { it }.awaitAll().filterNotNull()
+
+        results.forEach { delivery ->
+            journal.record(
+                PromptRecord(
+                    challengeId = challenge.id,
+                    channel = delivery.channel,
+                    externalId = delivery.account.id,
+                    messageRef = delivery.ref.value,
+                    expiresAt = challenge.expiresAt,
+                    closed = false,
+                ),
+            )
+        }
+        if (results.isNotEmpty()) delivered[challenge.id] = results else owners.remove(challenge.id)
+        results.isNotEmpty()
+    }
+
+    suspend fun close(challengeId: ChallengeId, outcome: PromptOutcome) {
+        owners.remove(challengeId)
+        val cards = delivered.remove(challengeId).orEmpty()
+        cards.forEach { card ->
+            val channel = channels.get(card.channel)
+            if (channel != null) {
+                runCatching { withTimeoutOrNull(CONCLUDE_TIMEOUT_MS) { channel.conclude(card.ref, card.prompt, outcome) } }
+            }
+        }
+        journal.close(challengeId, clock.instant())
+    }
+
+    /** After a restart the in-memory refs are gone; close every card the database still lists. */
+    suspend fun closeStale(now: Instant = clock.instant()) {
+        journal.pending(now).groupBy { it.challengeId }.forEach { (challengeId, rows) ->
+            val outcome = PromptOutcome.CANCELLED
+            rows.forEach { row ->
+                channels.get(row.channel)?.let { channel ->
+                    val ref = row.messageRef?.let { DeliveryRef(it) } ?: DeliveryRef("")
+                    val prompt = LoginPrompt(
+                        challengeId = challengeId,
+                        player = "",
+                        maskedAddress = "",
+                        expiresAt = row.expiresAt,
+                        actions = emptyList(),
+                        locale = Locale.forLanguageTag(config().localization.defaultLocale),
+                    )
+                    runCatching {
+                        withTimeoutOrNull(CONCLUDE_TIMEOUT_MS) { channel.conclude(ref, prompt, outcome) }
+                    }
+                }
+            }
+            journal.close(challengeId, now)
+        }
+    }
+
+
+
+    private companion object {
+        const val DELIVERY_TIMEOUT_MS = 10_000L
+        const val CONCLUDE_TIMEOUT_MS = 5_000L
+    }
+}
+
+
+

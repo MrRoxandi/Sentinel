@@ -13,6 +13,10 @@ postgresql = "42.7.15"
 h2 = "2.5.252"
 adventure = "4.26.1"
 kyoriOption = "1.1.0"
+slf4j = "2.0.17"
+luckperms = "5.5"
+miniplaceholders = "2.3.0"
+maxmind = "4.3.0"
 junit = "6.1.3"
 shadow = "9.6.1"
 
@@ -33,6 +37,10 @@ exposed-jdbc = { module = "org.jetbrains.exposed:exposed-jdbc", version.ref = "e
 configurate-yaml = { module = "org.spongepowered:configurate-yaml", version.ref = "configurate" }
 configurate-kotlin = { module = "org.spongepowered:configurate-extra-kotlin", version.ref = "configurate" }
 kyori-option = { module = "net.kyori:option", version.ref = "kyoriOption" }
+slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
+luckperms-api = { module = "net.luckperms:api", version.ref = "luckperms" }
+miniplaceholders-api = { module = "io.github.miniplaceholders:miniplaceholders-api", version.ref = "miniplaceholders" }
+maxmind-geoip2 = { module = "com.maxmind.geoip2:geoip2", version.ref = "maxmind" }
 
 caffeine = { module = "com.github.ben-manes.caffeine:caffeine", version.ref = "caffeine" }
 hikari = { module = "com.zaxxer:HikariCP", version.ref = "hikari" }
@@ -44,6 +52,7 @@ postgresql-jdbc = { module = "org.postgresql:postgresql", version.ref = "postgre
 h2-jdbc = { module = "com.h2database:h2", version.ref = "h2" }
 
 adventure-api = { module = "net.kyori:adventure-api", version.ref = "adventure" }
+adventure-minimessage = { module = "net.kyori:adventure-text-minimessage", version.ref = "adventure" }
 
 paper-api = { module = "io.papermc.paper:paper-api", version.ref = "paper" }
 velocity-api = { module = "com.velocitypowered:velocity-api", version.ref = "velocity" }
@@ -60,3 +69,7 @@ junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }
+
+
+
+

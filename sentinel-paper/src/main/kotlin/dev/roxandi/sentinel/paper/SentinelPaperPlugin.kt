@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Roxandi
+
+package dev.roxandi.sentinel.paper
+
+import dev.roxandi.sentinel.api.ChannelId
+import dev.roxandi.sentinel.core.SentinelCore
+import dev.roxandi.sentinel.core.addon.AddonManager
+import dev.roxandi.sentinel.core.cluster.ClusterCoordinator
+import dev.roxandi.sentinel.core.auth.DiscordAccess
+import dev.roxandi.sentinel.core.auth.TwoFactorRequirement
+import dev.roxandi.sentinel.core.config.ConfigLoader
+import dev.roxandi.sentinel.core.config.ConfigProblem
+import dev.roxandi.sentinel.core.config.MessengersConfigLoader
+import dev.roxandi.sentinel.core.config.SentinelConfig
+import dev.roxandi.sentinel.core.locale.MessageLoader
+import dev.roxandi.sentinel.core.locale.Messages
+import dev.roxandi.sentinel.core.model.PlayerId
+import dev.roxandi.sentinel.core.metrics.MetricsServer
+import dev.roxandi.sentinel.core.net.MaxMindGeoProvider
+import dev.roxandi.sentinel.core.port.AccountsPort
+import dev.roxandi.sentinel.core.port.BansPort
+import dev.roxandi.sentinel.core.port.LinksPort
+import dev.roxandi.sentinel.discord.DiscordChannel
+import dev.roxandi.sentinel.storage.AccountRepository
+import dev.roxandi.sentinel.storage.ApprovalRepository
+import dev.roxandi.sentinel.storage.AuditRepository
+import dev.roxandi.sentinel.storage.BanRepository
+import dev.roxandi.sentinel.storage.ChannelDataRepository
+import dev.roxandi.sentinel.storage.ClusterStoreRepository
+import dev.roxandi.sentinel.storage.LinkCodeRepository
+import dev.roxandi.sentinel.storage.LinkRepository
+import dev.roxandi.sentinel.storage.Migrator
+import dev.roxandi.sentinel.storage.PromptRepository
+import dev.roxandi.sentinel.storage.RecoveryCodeRepository
+import dev.roxandi.sentinel.storage.SentinelDatabase
+import dev.roxandi.sentinel.storage.SessionRepository
+import dev.roxandi.sentinel.telegram.TelegramChannel
+import dev.roxandi.sentinel.vk.VkChannel
+import java.time.Clock
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.bukkit.command.CommandSender
+import org.bukkit.entity.Player
+import org.bukkit.plugin.java.JavaPlugin
+
+/**
+ * Standalone Paper server. The player joins normally and is frozen in a sky hold until the
+ * card is approved; this is the fallback in-world mode from the design, not the Paper
+ * configuration-phase dialog (that arrives with the dialog API adapter).
+ */
+class SentinelPaperPlugin : JavaPlugin() {
+
+    lateinit var scope: CoroutineScope
+        private set
+
+    lateinit var core: SentinelCore
+        private set
+
+    lateinit var messages: Messages
+        private set
+
+    lateinit var links: LinksPort
+        private set
+
+    lateinit var bans: BansPort
+        private set
+
+    lateinit var accounts: AccountsPort
+        private set
+
+    lateinit var platform: PaperPlatform
+        private set
+
+    private lateinit var addonManager: AddonManager
+    private var clusterCoordinator: ClusterCoordinator? = null
+    private var geoProvider: MaxMindGeoProvider? = null
+    private var metricsServer: MetricsServer? = null
+    private var database: SentinelDatabase? = null
+    private val configRef = AtomicReference(SentinelConfig())
+    private lateinit var configLoader: ConfigLoader
+    private var started = false
+
+    fun config(): SentinelConfig = configRef.get()
+
+    override fun onEnable() {
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        configLoader = ConfigLoader(dataFolder.toPath())
+        configLoader.installDefaults()
+        val loaded = configLoader.load()
+        if (!loaded.ok) {
+            logger.severe("Sentinel configuration is invalid; the plugin is disabled:")
+            loaded.problems.forEach { logger.severe("  $it") }
+            return
+        }
+        configRef.set(loaded.config!!)
+        val cfg = config()
+
+        val store = try {
+            SentinelDatabase.open(cfg.storage, dataFolder.toPath()).also { Migrator(it).migrate() }
+        } catch (e: Exception) {
+            logger.severe("Cannot open the Sentinel database; the plugin is disabled: ${e.message}")
+            return
+        }
+        database = store
+        messages = MessageLoader.load(dataFolder.toPath(), cfg.localization.defaultLocale)
+
+        accounts = AccountRepository(store)
+        links = LinkRepository(store)
+        val sessions = SessionRepository(store)
+        bans = BanRepository(store)
+        val prompts = PromptRepository(store)
+        val audit = AuditRepository(store)
+        val codes = LinkCodeRepository(store)
+        val recovery = RecoveryCodeRepository(store)
+        val channelData = ChannelDataRepository(store)
+        val approvals = ApprovalRepository(store)
+        val geo = cfg.security.geoIp.database.takeIf { it.isNotBlank() }
+            ?.let { MaxMindGeoProvider.open(dataFolder.toPath().resolve(it)) }
+        geoProvider = geo
+        platform = PaperPlatform(this, messages)
+
+        val requirement = TwoFactorRequirement { player ->
+            val online = server.getPlayer(player.value) ?: return@TwoFactorRequirement false
+            cfg.authentication.requiredFor.permissions.any { online.hasPermission(it) }
+        }
+        val messengers = MessengersConfigLoader(dataFolder.toPath()).load()
+        val discord = if (messengers.discord.enabled) DiscordChannel(messengers.discord, messages) else null
+        val discordAccess = DiscordAccess { player, guild, role ->
+            val link = links.forPlayer(player).firstOrNull { it.channel == ChannelId.DISCORD }
+            if (link == null || discord == null) false else discord.hasRole(guild, link.externalId, role)
+        }
+
+        core = SentinelCore(
+            scope = scope,
+            dataDirectory = dataFolder.toPath(),
+            configProvider = ::config,
+            accounts = accounts,
+            links = links,
+            sessions = sessions,
+            bans = bans,
+            prompts = prompts,
+            audit = audit,
+            linkCodes = codes,
+            recoveryCodes = recovery,
+            messages = messages,
+            platform = platform,
+            requirements = requirement,
+            clock = Clock.systemUTC(),
+            discordAccess = discordAccess,
+            approvals = approvals,
+            fourEyesCheck = { player ->
+                val groups = config().authentication.fourEyes.groups
+                val online = server.getPlayer(player.value)
+                groups.isNotEmpty() && online != null && groups.any { online.hasPermission("group.$it") }
+            },
+        )
+        if (cfg.metrics.enabled) {
+            metricsServer = runCatching {
+                MetricsServer(core.metrics, cfg.metrics.bind, cfg.metrics.port, cfg.metrics.path)
+            }.onFailure { logger.warning("Metrics endpoint failed to start: ${it.message}") }.getOrNull()
+        }
+        core.installApi()
+        AuthMeBridge.detect(this)?.let {
+            core.registerIntegration(it)
+            logger.info("Using AuthMe API")
+        }
+        server.pluginManager.registerEvents(PaperGateListener(this), this)
+        val commands = PaperCommands(this)
+        listOf("link", "2fa", "sentinel").forEach { name ->
+            getCommand(name)?.let { command ->
+                command.setExecutor(commands)
+                command.tabCompleter = commands
+            }
+        }
+        started = true
+
+        val channels = buildList {
+            val disabled = cfg.channels.disabled
+            discord?.takeUnless { ChannelId.DISCORD in disabled }?.let(::add)
+            if (messengers.telegram.enabled && ChannelId.TELEGRAM !in disabled) {
+                add(TelegramChannel(messengers.telegram, messages))
+            }
+            if (messengers.vk.enabled && ChannelId.VK !in disabled) add(VkChannel(messengers.vk, messages))
+        }
+        val coordinator = clusterCoordinator
+        if (coordinator == null) {
+            scope.launch {
+                runCatching { core.start(channels) }
+                    .onFailure { logger.warning("A channel failed to start: ${it.message}") }
+            }
+        } else {
+            scope.launch {
+                coordinator.isLeader.collect { leader ->
+                    if (leader) core.startChannels(channels) else core.stopChannels()
+                }
+            }
+            scope.launch { core.closeStalePrompts() }
+        }
+        scope.launch {
+            while (scope.isActive) {
+                kotlinx.coroutines.delay(6 * 60 * 60 * 1000L)
+                runCatching { core.pruneAudit() }
+            }
+        }
+        logger.info("Sentinel enabled on Paper")
+    }
+
+    override fun onDisable() {
+        if (started) {
+            runBlocking { runCatching { core.close() } }
+        }
+        runCatching { metricsServer?.close() }
+        database?.close()
+        runCatching { geoProvider?.close() }
+        if (::scope.isInitialized) scope.cancel()
+    }
+
+    fun send(source: CommandSender, key: String, placeholders: Map<String, String> = emptyMap()) {
+        val player = source as? Player
+        val locale = player?.locale()?.language?.takeIf { config().localization.useClientLocale }
+            ?: config().localization.defaultLocale
+        source.sendMessage(messages.render(locale, key, placeholders))
+    }
+
+    suspend fun reload(): List<ConfigProblem>? {
+        val result = withContext(Dispatchers.IO) { configLoader.load() }
+        if (!result.ok) return result.problems
+        configRef.set(result.config!!)
+        return null
+    }
+
+    fun defaultChannel(): ChannelId {
+        val cfg = config()
+        return cfg.channels.order.firstOrNull { it !in cfg.channels.disabled } ?: ChannelId.DISCORD
+    }
+
+    fun channelName(channel: ChannelId): String =
+        messages.plain(null, "channel.${channel.value}").takeUnless { it == "channel.${channel.value}" }
+            ?: channel.value
+
+    fun plain(source: CommandSender, key: String): String {
+        val locale = (source as? Player)?.locale()?.language
+        return messages.plain(locale, key)
+    }
+
+
+}
+
+
+
+
+
+
+
+
+

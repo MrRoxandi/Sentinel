@@ -1,0 +1,20 @@
+name: Sentinel
+version: 2.0.0
+main: dev.roxandi.sentinel.paper.SentinelPaperPlugin
+api-version: "1.21"
+softdepend: [AuthMe]
+authors: [Roxandi]
+description: Two-factor authentication confirmed in Discord, Telegram or VK.
+commands:
+  link:
+    description: Link a Minecraft account to a messenger
+    usage: /link [channel|code]
+    permission: sentinel.link
+  "2fa":
+    description: Two-factor status and recovery
+    usage: /2fa [logout-all|recover|resend|lang]
+    permission: sentinel.status
+  sentinel:
+    description: Sentinel administration
+    usage: /sentinel <reload|status|revoke|info|ban|unban|bans|audit>
+    permission: sentinel.admin

@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Roxandi
+
+package dev.roxandi.sentinel.core.auth
+
+import dev.roxandi.sentinel.core.config.SentinelConfig
+import dev.roxandi.sentinel.core.model.CheckVerdict
+import dev.roxandi.sentinel.core.model.ConnectionInfo
+import dev.roxandi.sentinel.core.model.PlayerId
+import dev.roxandi.sentinel.core.net.GeoProvider
+import dev.roxandi.sentinel.core.net.Networks
+import dev.roxandi.sentinel.core.port.AccountsPort
+import dev.roxandi.sentinel.core.port.BansPort
+import dev.roxandi.sentinel.core.port.LinksPort
+import dev.roxandi.sentinel.core.port.SessionsPort
+import java.time.Clock
+
+/** Platform answer to "does this player have to use 2FA at all" (permissions, groups). */
+fun interface TwoFactorRequirement {
+    suspend fun required(player: PlayerId): Boolean
+}
+
+/** Platform answer to "is this Discord account a member with the role" (whitelist rules). */
+fun interface DiscordAccess {
+    suspend fun hasRole(player: PlayerId, guildId: String, roleId: String): Boolean
+}
+
+/**
+ * The single database round of a connection: account, links, session and ban, then the
+ * verdict the reducer expects. No policy lives in the platform adapters.
+ */
+class AuthInspector(
+    private val accounts: AccountsPort,
+    private val links: LinksPort,
+    private val sessions: SessionsPort,
+    private val bans: BansPort,
+    private val requirements: TwoFactorRequirement,
+    private val config: () -> SentinelConfig,
+    private val clock: Clock = Clock.systemUTC(),
+    private val discordAccess: DiscordAccess? = null,
+    private val channelQualified: (dev.roxandi.sentinel.api.ChannelId) -> Boolean = { true },
+    private val fourEyes: suspend (PlayerId) -> Boolean = { false },
+    private val geo: GeoProvider? = null,
+) {
+
+    suspend fun inspect(conn: ConnectionInfo): CheckVerdict {
+        val now = clock.instant()
+        val cfg = config()
+        val account = accounts.ensure(conn.playerId, conn.username)
+
+        if (cfg.security.ipBan.enabled) {
+            val banned = bans.active(now).firstOrNull { Networks.contains(it.network, conn.address) }
+            if (banned != null) {
+                return CheckVerdict.Banned(
+                    reason = banned.reason,
+                    network = banned.network,
+                    expiresAt = banned.expiresAt,
+                )
+            }
+        }
+
+        if (accounts.isFrozen(conn.playerId)) return CheckVerdict.Frozen(accounts.frozenReason(conn.playerId))
+
+        val playerLinks = links.forPlayer(conn.playerId).filter { channelQualified(it.channel) }
+        val accessRule = cfg.access.servers[conn.targetServer ?: "default"]
+        if (accessRule != null) {
+            accessRule.requireLink?.let { required ->
+                if (playerLinks.none { it.channel.value == required }) {
+                    return CheckVerdict.AccessDenied(accessRule.denyMessageKey)
+                }
+            }
+            accessRule.requireDiscordRole?.let { role ->
+                val allowed = discordAccess?.hasRole(conn.playerId, role.guild, role.role) == true
+                if (!allowed) return CheckVerdict.AccessDenied(accessRule.denyMessageKey)
+            }
+        }
+
+        val authentication = cfg.authentication
+        if (!authentication.enabled) return CheckVerdict.NotRequired
+
+        if (playerLinks.isEmpty()) {
+            return if (requirements.required(conn.playerId)) CheckVerdict.LinkRequired else CheckVerdict.NotRequired
+        }
+
+        val secondApproval = fourEyes(conn.playerId)
+        val country = geo?.country(conn.address)
+        val network = networkOf(conn, cfg)
+        sessions.findValid(conn.playerId, network, now)?.let { session ->
+            return when {
+                requiresNewBrand(conn, session.clientBrand, authentication.challengeWhen.newClientBrand) ||
+                    requiresNewCountry(session.country, country, authentication.challengeWhen.newCountry) ->
+                    challenge(account.epoch, playerLinks.map { it.channel.value }, secondApproval, country)
+
+                else -> CheckVerdict.ValidSession(session.id, session.network)
+            }
+        }
+
+        val latest = sessions.findLatestValid(conn.playerId, now)
+        if (latest != null) {
+            val newNetwork = authentication.challengeWhen.newNetwork && latest.network != network
+            val newBrand = requiresNewBrand(conn, latest.clientBrand, authentication.challengeWhen.newClientBrand)
+            val newCountry = requiresNewCountry(latest.country, country, authentication.challengeWhen.newCountry)
+            if (!newNetwork && !newBrand && !newCountry) return CheckVerdict.ValidSession(latest.id, latest.network)
+        }
+
+        val sessionOptional = latest == null && !authentication.challengeWhen.noSession
+        if (sessionOptional) {
+            // The policy says a session is not mandatory and there is none.
+            return CheckVerdict.NotRequired
+        }
+
+        return challenge(account.epoch, playerLinks.map { it.channel.value }, secondApproval, country)
+    }
+
+    private fun challenge(epoch: Long, channels: List<String>, secondApproval: Boolean, country: String?) =
+        CheckVerdict.ChallengeNeeded(epoch, channels.toSet(), secondApproval, country)
+
+    private fun networkOf(conn: ConnectionInfo, cfg: SentinelConfig): String =
+        if (!cfg.sessions.bindToNetwork) {
+            "*"
+        } else {
+            Networks.of(conn.address, cfg.sessions.ipv4Prefix, cfg.sessions.ipv6Prefix)
+        }
+
+    private fun requiresNewBrand(conn: ConnectionInfo, sessionBrand: String?, enabled: Boolean): Boolean =
+        enabled && sessionBrand != null && sessionBrand != conn.clientBrand
+
+    private fun requiresNewCountry(sessionCountry: String?, currentCountry: String?, enabled: Boolean): Boolean =
+        enabled && sessionCountry != null && currentCountry != null && sessionCountry != currentCountry
+}
+
+
+
+
+
+

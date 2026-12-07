@@ -9,11 +9,15 @@ discord:
   # global | guilds   (restart) - changing this clears the other command set
   command-scope: guilds
   guilds: ["123456789012345678"]
+  # Linking and account changes are accepted only from these guilds; empty = any.
+  allowed-guilds: ["123456789012345678"]
   activity:
     enabled: true
     type: watching
     text: "logins"
   audit-channel: "234567890123456789"
+  # Second-admin approval cards are posted here.
+  service-channel: "345678901234567890"
   admin-roles: ["345678901234567890"]
 
 telegram:
@@ -31,3 +35,5 @@ vk:
   # Check the current version at implementation time.
   api-version: "5.199"
   audit-peer: 2000000001
+
+

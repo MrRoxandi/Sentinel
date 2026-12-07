@@ -15,21 +15,21 @@ dependencies {
     implementation(project(":sentinel-messenger-discord"))
     implementation(project(":sentinel-messenger-telegram"))
     implementation(project(":sentinel-messenger-vk"))
+    implementation(libs.kotlinx.coroutines.core)
     implementation(libs.cloud.paper)
     implementation(libs.mccoroutine.bukkit.api)
     implementation(libs.mccoroutine.bukkit.core)
 }
 
 tasks.shadowJar {
+    mergeServiceFiles()
     archiveFileName = "Sentinel-Paper-${project.version}.jar"
 
     relocate("com.github.shynixn.mccoroutine", "dev.roxandi.sentinel.libs.mccoroutine")
     relocate("org.incendo.cloud", "dev.roxandi.sentinel.libs.cloud")
 
-    // Kotlin, coroutines, Exposed and the JDBC drivers are provided at runtime
-    // by the plugin loader, so they are kept out of the jar.
-    dependencies {
-        exclude(dependency("org.jetbrains.kotlin:.*"))
-        exclude(dependency("org.jetbrains.kotlinx:.*"))
-    }
+
 }
+
+
+

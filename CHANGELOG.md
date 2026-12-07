@@ -6,11 +6,51 @@ All notable changes to Sentinel are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-07
+
+First release of the Kotlin rewrite.
+
 ### Added
 
-- Gradle multi-project skeleton for the core, storage, three messengers and two platforms.
-- Public API types for channels, decisions and login prompts.
-- Configuration files and English/Russian message files.
-- Build workflow.
+- Account inspector: links, sessions, bans and the challenge policy.
+- Canonical IPv4/IPv6 prefixes with IPv4-mapped handling and masked addresses.
+- Token-bucket rate limiter that checks every limit before spending a token.
+- Validated configuration with `${ENV}` substitution in secrets.
+- MiniMessage messages in English and Russian with per-locale fallback.
+- SQLite, H2, MariaDB/MySQL and PostgreSQL storage with automatic migrations.
+- Velocity gate: one check per connection, redirect to the configured waiting backend,
+  release to the original target after approval.
+- Discord channel: DM login cards with buttons, `/link` in both directions, `/sessions`,
+  `/logout-all`, `/unlink`, `/notifications`, `/recovery` and an admin `/sentinel` lookup.
+- Telegram channel: long polling, inline login cards, `/start <code>`, `/link`,
+  `/sessions`, `/logout_all`, `/unlink`, `/notifications`, `/recovery`.
+- VK channel: Bots Long Poll, callback keyboards, text commands and linking by message.
+- `HTTP_PROXY`/`HTTPS_PROXY` support in the channel HTTP clients and the Discord gateway.
+- Linking codes in both directions stored as hashes with a TTL, and one-time recovery codes.
+- `/link`, `/2fa` and `/sentinel reload|status|revoke|info|ban|unban|bans` proxy commands.
+- Per-server access rules by linked channel and Discord role, checked before the challenge.
+- Discord role and nickname sync with reusable `groups`, inheritance,
+  `any`/`all`/`not` conditions and two-way `direction: both` (role -> LuckPerms group).
+- LuckPerms and MiniPlaceholders bridges on Velocity; `/sentinel roles sync`.
+- Discord linking and account changes restricted by `messengers.yml` `allowed-guilds`.
+- Rate limits at the gate, per-channel decisions and `/2fa resend` cooldown.
+- Sliding sessions, audit retention and audit sinks for Discord, Telegram and VK.
+- `channels.disabled`, `required-capability`, account locale via `/sentinel lang`.
+- Paper standalone: in-world frozen hold, same config/storage/channels as Velocity.
+- Addon loader (`addons/*.jar`), `sentinel_channel_data`, `AuthIntegration` API.
+- Paper command set and self-contained jar.
+- Cluster mode: messenger leader election and remote session revocation.
+- AuthMe (Paper) and LimboAuth (Velocity) primary-auth bridges, consulted before 2FA;
+  password change through the plugin API.
+- Login history: `/2fa history` and channel `/history`, masked addresses from `sentinel_audit`.
+- GeoIP risk: optional local GeoLite2 country lookup, `challenge-when.new-country`, session country (schema v6).
+- Metrics: in-process counters/summaries and an optional loopback Prometheus endpoint (`metrics.*`).
+- Discord Linked Roles: metadata registration, `/linked-roles` OAuth2 flow, encrypted tokens and
+  refresh on link, approval, freeze, revoke and unlink (`discord.linked-roles.*`).
+- Second-admin approval (`authentication.four-eyes.groups`, `sentinel_pending_approvals`,
+  Discord service-channel buttons and audit).
+- Account freeze (`sentinel_account_flags`), frozen login verdict, `/sentinel freeze|unfreeze`,
+  self-service `/freeze` in Discord/Telegram/VK and `/sentinel stolen` with revoke+ban.
 
-[Unreleased]: https://github.com/MrRoxandi/Sentinel/commits/main
+[Unreleased]: https://github.com/MrRoxandi/Sentinel/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/MrRoxandi/Sentinel/releases/tag/v2.0.0

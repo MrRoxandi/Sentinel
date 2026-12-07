@@ -9,12 +9,35 @@
 
 prefix: "<gradient:#3ddc84:#1abc9c><bold>Sentinel</bold></gradient> <dark_gray>»</dark_gray> "
 
+# Отображаемые названия каналов.
+channel:
+  discord: "Discord"
+  telegram: "Telegram"
+  vk: "VK"
+  totp: "TOTP"
+
 command:
+  lang:
+    set: "<prefix><green>Язык изменён на <white><locale></white>."
+    unknown: "<prefix><red>Нет файла языка для <white><locale></white>."
+  guild-not-allowed: "<prefix><red>Изменять привязку можно только с настроенных серверов Discord."
+  usage:
+    recover: "/2fa recover <code>"
+    resend: "/2fa resend"
+    admin: "/sentinel <reload|status|revoke|info|ban|unban|bans>"
+    roles: "/sentinel roles sync [player]"
+    revoke: "/sentinel revoke <player>"
+    info: "/sentinel info <player>"
+    ban: "/sentinel ban <ip|cidr> [reason]"
+    unban: "/sentinel unban <ip|cidr>"
+    network: "ip или cidr"
+    lang: "/sentinel lang <en|ru>"
   player-only: "<prefix><red>Эта команда доступна только в игре."
   no-permission: "<prefix><red>У вас нет прав на эту команду."
   unknown-subcommand: "<prefix><red>Неизвестная подкоманда <white><input></white>."
   invalid-usage: "<prefix><red>Использование: <white><usage></white>"
   player-not-found: "<prefix><red>Игрок <white><player></white> не найден."
+  internal-error: "<prefix><red>Что-то пошло не так. Проверьте лог сервера."
   reload:
     done: "<prefix><green>Конфигурация перезагружена. Применено: <white><applied></white>."
     restart-required: "<prefix><yellow>Нужен рестарт для: <white><pending></white>."
@@ -24,9 +47,18 @@ command:
 link:
   code: "<prefix><gray>Отправьте этот код в <white><channel></white> в течение <white><minutes></white> мин: <click:copy_to_clipboard:<code>><aqua><bold><code></bold></aqua></click>"
   open: "<prefix><gray>Откройте бота: <click:open_url:'<url>'><aqua><url></aqua></click>"
+  minecraft-code: "<prefix><gray>Код для <white><player></white>, действует <white><minutes></white> мин: <white><code></white><newline><gray>Введите в игре: <white>/link <code></white>"
+  minecraft-unknown: "<prefix><red>Игрок <white><player></white> ни разу не заходил на сервер."
+  telegram-help: "Команды: /sessions — активные сессии; /logout_all — завершить все; /unlink — отвязать аккаунт; /notifications on|off — уведомления; /recovery — новые коды."
+  vk-usage: "Отправьте этому сообществу код из игры сообщением или напишите /start <code>."
+  vk-help: "Команды: сессии — активные сессии; выйти везде — завершить все; отвязать — отвязать; уведомления вкл/выкл — уведомления; коды — новые коды восстановления."
+  telegram-welcome: "Привет! Этот бот подтверждает входы в Minecraft для вашего аккаунта."
+  telegram-usage: "Отправьте <code>/start <code></code> с кодом из игры или <code>/link <code></code>."
   already-linked: "<prefix><red><white><channel></white> уже привязан к вашему аккаунту."
   channel-occupied: "<prefix><red>Этот аккаунт <white><channel></white> уже привязан к другому игроку."
   busy: "<prefix><yellow>Этот аккаунт сейчас привязывают. Попробуйте через минуту."
+  not-linked: "<prefix><red>Ваш Discord не привязан к игровому аккаунту. Используйте /link с кодом из игры."
+  discord-usage: "<prefix><gray>Используйте <white>/link code:<code></white> с кодом из игры или <white>/link minecraft:<ник></white>, чтобы получить код для игры."
   success: "<prefix><green>Привязан <white><channel></white> как <white><name></white>."
   invalid-code: "<prefix><red>Код неверен или истёк."
   unlink-requested: "<prefix><gray>Подтвердите отвязку в <white><channel></white>."
@@ -35,6 +67,10 @@ link:
   unknown-channel: "<prefix><red>Неизвестный канал <white><channel></white>."
 
 auth:
+  frozen-self: "<prefix><yellow>Аккаунт заморожен. Вход заблокирован до разморозки."
+  unfrozen-self: "<prefix><green>Аккаунт разморожен."
+  frozen: "<prefix><red>Аккаунт заморожен.<newline><gray>Причина: <white><reason></white>"
+  rate-limited: "<prefix><red>Слишком много попыток входа. Подождите минуту и переподключитесь."
   link-required: "<prefix><red>Этот сервер требует двухфакторную аутентификацию. Выполните <white>/link</white>, чтобы подключить Discord, Telegram или VK."
   banned: "<prefix><red>Ваша сеть заблокирована.<newline><gray>Причина: <white><reason></white>"
   denied: "<prefix><red>Вход отклонён."
@@ -51,6 +87,7 @@ waiting:
   bossbar: "<gray>Подтвердите вход в <white><channels></white> <dark_gray>|</dark_gray> <white><seconds>с"
   resend: "<prefix><green>Подтверждение отправлено снова."
   resend-cooldown: "<prefix><yellow>Подождите <white><seconds></white>с перед повторной отправкой."
+  command-blocked: "<prefix><red>Сначала подтвердите вход."
   dialog-title: "Подтвердите вход"
   dialog-body: "<gray>Запрос отправлен в <white><channels></white>.<newline>Он истечёт через <white><seconds></white> секунд."
 
@@ -59,6 +96,7 @@ prompt:
   player: "Игрок"
   address: "Адрес"
   server: "Сервер"
+  geo: "Страна"
   client: "Клиент"
   expires: "Истекает"
   approve: "Разрешить"
@@ -71,14 +109,26 @@ prompt:
   expired: "Истёк"
   cancelled: "Отменён"
   disconnected: "Игрок отключился"
+  second-title: "Подтверждение вторым админом"
+  second-requested: "Запросил"
+  second-approve: "Подтвердить вход"
+  second-deny: "Отклонить вход"
+  second-approved: "Подтверждено вторым админом"
+  second-denied: "Отклонено вторым админом"
   decided-elsewhere: "Уже решено в другом канале"
 
 session:
+  trusted: "доверенное"
+  device: "устройство"
   header: "<prefix><gray>Активные сессии: <white><count></white>"
   entry: "<gray> - <white><network></white> <dark_gray>(<client>)</dark_gray>, последняя активность <white><date></white>"
   none: "<prefix><gray>Активных сессий нет."
   revoked-all: "<prefix><green>Все сессии отозваны."
   revoked-current: "<prefix><green>Все сессии отозваны, кроме текущей."
+
+notify:
+  on: "<prefix><green>Уведомления о входах включены."
+  off: "<prefix><yellow>Уведомления о входах выключены."
 
 recovery:
   issued: "<prefix><green>Новые коды восстановления, каждый действует один раз:"
@@ -86,6 +136,21 @@ recovery:
   remaining: "<prefix><gray>Осталось кодов восстановления: <white><count></white>"
   invalid: "<prefix><red>Код восстановления неверен или уже использован."
   used: "<prefix><green>Код восстановления принят. Все сессии сброшены."
+
+history:
+  header: "<prefix><gray>Последние входы <white><player></white>:"
+  entry: "<gray><date> <white><action></white> <dark_gray><address></dark_gray>"
+  empty: "<prefix><gray>Истории входов пока нет."
+  action:
+    login.session: "Вход по сессии"
+    login.challenge: "Отправлен запрос"
+    login.approved: "Подтверждён"
+    login.denied: "Отклонён"
+    login.timeout: "Истекло время"
+    login.banned: "Забанен"
+    login.frozen: "Заморожен"
+    login.grant-failed: "Ошибка выдачи"
+    sessions.revoked: "Сессии отозваны"
 
 status:
   header: "<prefix><gray>Статус 2FA для <white><player></white>"
@@ -96,10 +161,18 @@ status:
   recovery: "<gray>Осталось кодов восстановления: <white><count></white>"
   last-login: "<gray>Последний подтверждённый вход: <white><date></white>"
 
+linked-roles:
+  authorize: "<prefix><gray>Авторизация Linked Roles: <white><url></white>"
+  unavailable: "<prefix><red>Linked Roles не настроены."
+  done: "<prefix><green>Linked Roles обновлены. Эту страницу можно закрыть."
+  failed: "<prefix><red>Ссылка авторизации недействительна или истекла."
+
 access:
   interview-required: "<prefix><red>Этот сервер доступен только участникам с нужной ролью Discord."
 
 admin:
+  never: "бессрочно"
+  status: "<prefix><gray>Хранилище: <white><storage></white><newline>Каналы: <white><channels></white><newline>Активных игроков: <white><actors></white>"
   revoke-done: "<prefix><green>Сессии игрока <white><player></white> отозваны."
   unlink-done: "<prefix><green><white><player></white> отвязан от <white><channel></white>."
   ban-done: "<prefix><green>Сеть <white><network></white> забанена."
@@ -107,5 +180,52 @@ admin:
   bans-header: "<prefix><gray>Активные баны: <white><count></white>"
   bans-entry: "<gray> - <white><network></white>, <gray>до <white><date></white>, выдал <white><actor></white>"
   bans-none: "<prefix><gray>Активных банов нет."
+  addons-header: "<prefix><gray>Аддоны: <white><count></white>"
+  addons-entry: "<gray> - <white><id></white> <dark_gray>v<version></dark_gray> <gray>каналы: <white><channels></white>"
+  addons-none: "<prefix><gray>Аддоны не установлены."
+  freeze-done: "<prefix><green>Аккаунт <white><player></white> заморожен."
+  unfreeze-done: "<prefix><green>Аккаунт <white><player></white> разморожен."
+  stolen-done: "<prefix><green>Аккаунт <white><player></white> помечен украденным: сессии отозваны, сеть забанена."
+  roles-synced: "<prefix><green>Роли синхронизированы для <white><player></white>: <green>+<added></green> / <red>-<removed></red>."
   audit-header: "<prefix><gray>Последние события для <white><player></white>:"
   audit-entry: "<gray><date> <white><action></white> <dark_gray>от</dark_gray> <white><actor></white>"
+
+ban:
+  reason:
+    login-denied: "Вход отклонён через <channel>"
+    admin: "Административный бан"
+
+discord:
+  command:
+    link: "Привязать игровой аккаунт"
+    code-option: "Код из игры"
+    minecraft-option: "Ваш ник в Minecraft"
+    sessions: "Активные сессии"
+    logout-all: "Завершить все сессии"
+    unlink: "Отвязать этот Discord"
+    notifications: "Уведомления о входах"
+    notifications-option: "on или off"
+    recovery: "Новые коды восстановления"
+    freeze: "Заморозить аккаунт"
+    history: "История входов"
+    unfreeze: "Разморозить аккаунт"
+    sentinel: "Админский поиск"
+    linked-roles: "Авторизация Discord Linked Roles"
+    player-option: "Ник в Minecraft"
+
+telegram:
+  command:
+    start: "Привязать бота к Minecraft"
+    link: "Привязать кодом из игры"
+    sessions: "Активные сессии"
+    logout_all: "Завершить все сессии"
+    unlink: "Отвязать этот Telegram"
+    notifications: "Уведомления о входах вкл/выкл"
+    recovery: "Новые коды восстановления"
+    freeze: "Заморозить аккаунт"
+    history: "История входов"
+    unfreeze: "Разморозить аккаунт"
+    help: "Команды"
+
+audit:
+  event: "<gray><action> <white><player></white> от <white><actor></white> <dark_gray><details></dark_gray>"

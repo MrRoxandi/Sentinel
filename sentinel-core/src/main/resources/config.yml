@@ -33,6 +33,8 @@ storage:
 
 authentication:
   enabled: true
+  # Velocity: backend where a challenged player waits. Leave empty to refuse instead.
+  waiting-server: limbo
   challenge-timeout: 90s
 
   # Who must have a linked channel. Players outside these sets may link voluntarily.
@@ -45,6 +47,7 @@ authentication:
     no-session: true
     new-network: true
     new-client-brand: false
+    new-country: false
 
   # What happens when a dependency is unreachable.
   #   deny | allow            - storage
@@ -75,6 +78,9 @@ security:
     default-duration: 30d
     ipv6-prefix: 64
   mask-address-in-prompts: true
+  # GeoLite2-Country.mmdb in the data directory; empty disables country risk checks.
+  geoip:
+    database: GeoLite2-Country.mmdb
   rate-limits:
     per-player: { requests: 3, period: 60s }
     per-network: { requests: 5, period: 60s }
@@ -105,3 +111,8 @@ access:
 cluster:
   enabled: false   # (restart)
   node-id: proxy-1
+
+
+
+
+

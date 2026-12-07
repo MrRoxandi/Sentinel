@@ -9,16 +9,20 @@ kotlin {
 
 dependencies {
     compileOnly(libs.velocity.api)
+    compileOnly(libs.luckperms.api)
+    compileOnly(libs.miniplaceholders.api)
 
     implementation(project(":sentinel-core"))
     implementation(project(":sentinel-storage"))
     implementation(project(":sentinel-messenger-discord"))
     implementation(project(":sentinel-messenger-telegram"))
     implementation(project(":sentinel-messenger-vk"))
+    implementation(libs.kotlinx.coroutines.core)
     implementation(libs.cloud.velocity)
 }
 
 tasks.shadowJar {
+    mergeServiceFiles()
     archiveFileName = "Sentinel-Velocity-${project.version}.jar"
 
     // Relocated so a network can run Sentinel next to other Velocity plugins.
@@ -28,3 +32,6 @@ tasks.shadowJar {
     relocate("org.jetbrains.exposed", "dev.roxandi.sentinel.libs.exposed")
     relocate("com.zaxxer.hikari", "dev.roxandi.sentinel.libs.hikari")
 }
+
+
+
