@@ -1,0 +1,25 @@
+# Sentinel 2.0 - Discord role and nickname sync
+#
+# A rule maps a fact about the player to a role on a guild. Sentinel only removes
+# roles it granted itself (tracked in sentinel_role_grants), so manual roles stay.
+
+sync-interval: 6h
+# game-to-discord | both
+direction: game-to-discord
+
+nickname:
+  enabled: true
+  format: "{minecraft}"
+  guilds: ["123456789012345678"]
+
+# Sources: linked, 2fa-active, group:<name>, permission:<node>,
+#          placeholder:<expression>, recent-login:<duration>
+rules:
+  - when: linked
+    give: { guild: "123456789012345678", role: "111111111111111111" }
+  - when: "group:vip"
+    give: { guild: "123456789012345678", role: "222222222222222222" }
+  - when: "permission:server.builder"
+    give: { guild: "987654321098765432", role: "333333333333333333" }
+  - when: "placeholder:%statistic_hours_played% >= 100"
+    give: { guild: "123456789012345678", role: "444444444444444444" }

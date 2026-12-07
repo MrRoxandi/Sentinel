@@ -1,0 +1,111 @@
+# Сообщения Sentinel - русский язык.
+#
+# Формат MiniMessage: https://docs.advntr.dev/minimessage/format.html
+# Файл может быть частичным: отсутствующие ключи берутся из lang/en.yml.
+# Плейсхолдеры: <prefix>, <player>, <channel>, <channels>, <code>, <url>, <name>,
+#               <seconds>, <minutes>, <count>, <network>, <server>, <client>,
+#               <date>, <reason>, <input>, <usage>, <applied>, <pending>, <path>,
+#               <problem>
+
+prefix: "<gradient:#3ddc84:#1abc9c><bold>Sentinel</bold></gradient> <dark_gray>»</dark_gray> "
+
+command:
+  player-only: "<prefix><red>Эта команда доступна только в игре."
+  no-permission: "<prefix><red>У вас нет прав на эту команду."
+  unknown-subcommand: "<prefix><red>Неизвестная подкоманда <white><input></white>."
+  invalid-usage: "<prefix><red>Использование: <white><usage></white>"
+  player-not-found: "<prefix><red>Игрок <white><player></white> не найден."
+  reload:
+    done: "<prefix><green>Конфигурация перезагружена. Применено: <white><applied></white>."
+    restart-required: "<prefix><yellow>Нужен рестарт для: <white><pending></white>."
+    failed: "<prefix><red>Конфигурация невалидна, ничего не применено:"
+    problem: "<prefix> <dark_red>-</dark_red> <white><path></white>: <gray><problem>"
+
+link:
+  code: "<prefix><gray>Отправьте этот код в <white><channel></white> в течение <white><minutes></white> мин: <click:copy_to_clipboard:<code>><aqua><bold><code></bold></aqua></click>"
+  open: "<prefix><gray>Откройте бота: <click:open_url:'<url>'><aqua><url></aqua></click>"
+  already-linked: "<prefix><red><white><channel></white> уже привязан к вашему аккаунту."
+  channel-occupied: "<prefix><red>Этот аккаунт <white><channel></white> уже привязан к другому игроку."
+  busy: "<prefix><yellow>Этот аккаунт сейчас привязывают. Попробуйте через минуту."
+  success: "<prefix><green>Привязан <white><channel></white> как <white><name></white>."
+  invalid-code: "<prefix><red>Код неверен или истёк."
+  unlink-requested: "<prefix><gray>Подтвердите отвязку в <white><channel></white>."
+  unlinked: "<prefix><green>Отвязан <white><channel></white>."
+  last-channel: "<prefix><red>Это ваш единственный канал. Сначала привяжите другой."
+  unknown-channel: "<prefix><red>Неизвестный канал <white><channel></white>."
+
+auth:
+  link-required: "<prefix><red>Этот сервер требует двухфакторную аутентификацию. Выполните <white>/link</white>, чтобы подключить Discord, Telegram или VK."
+  banned: "<prefix><red>Ваша сеть заблокирована.<newline><gray>Причина: <white><reason></white>"
+  denied: "<prefix><red>Вход отклонён."
+  timeout: "<prefix><red>Запрос на подтверждение истёк. Переподключитесь и попробуйте снова."
+  unavailable: "<prefix><red>Sentinel временно недоступен. Попробуйте позже."
+  revoked: "<prefix><red>Ваши сессии отозваны. Переподключитесь, чтобы войти снова."
+  no-channel: "<prefix><red>Не удалось доставить запрос ни в один из ваших каналов.<newline><gray>Откройте бота, разрешите личные сообщения и переподключитесь."
+  grant-failed: "<prefix><red>Не удалось сохранить сессию. Попробуйте ещё раз."
+
+waiting:
+  title: "<aqua>Подтвердите вход"
+  subtitle: "<gray>Отправлено в <white><channels></white>"
+  actionbar: "<gray>Ожидание подтверждения <dark_gray>|</dark_gray> <white><seconds>с"
+  bossbar: "<gray>Подтвердите вход в <white><channels></white> <dark_gray>|</dark_gray> <white><seconds>с"
+  resend: "<prefix><green>Подтверждение отправлено снова."
+  resend-cooldown: "<prefix><yellow>Подождите <white><seconds></white>с перед повторной отправкой."
+  dialog-title: "Подтвердите вход"
+  dialog-body: "<gray>Запрос отправлен в <white><channels></white>.<newline>Он истечёт через <white><seconds></white> секунд."
+
+prompt:
+  title: "Запрос на вход"
+  player: "Игрок"
+  address: "Адрес"
+  server: "Сервер"
+  client: "Клиент"
+  expires: "Истекает"
+  approve: "Разрешить"
+  trust: "Разрешить и доверять"
+  deny: "Отклонить"
+  ban: "Бан сети"
+  approved: "Вход разрешён"
+  denied: "Вход отклонён"
+  banned: "Сеть забанена"
+  expired: "Истёк"
+  cancelled: "Отменён"
+  disconnected: "Игрок отключился"
+  decided-elsewhere: "Уже решено в другом канале"
+
+session:
+  header: "<prefix><gray>Активные сессии: <white><count></white>"
+  entry: "<gray> - <white><network></white> <dark_gray>(<client>)</dark_gray>, последняя активность <white><date></white>"
+  none: "<prefix><gray>Активных сессий нет."
+  revoked-all: "<prefix><green>Все сессии отозваны."
+  revoked-current: "<prefix><green>Все сессии отозваны, кроме текущей."
+
+recovery:
+  issued: "<prefix><green>Новые коды восстановления, каждый действует один раз:"
+  code-line: "<gray> - <white><code></white>"
+  remaining: "<prefix><gray>Осталось кодов восстановления: <white><count></white>"
+  invalid: "<prefix><red>Код восстановления неверен или уже использован."
+  used: "<prefix><green>Код восстановления принят. Все сессии сброшены."
+
+status:
+  header: "<prefix><gray>Статус 2FA для <white><player></white>"
+  required: "<gray>Обязательна: <white><value></white>"
+  linked: "<gray>Привязанные каналы: <white><channels></white>"
+  not-linked: "<gray>Каналы не привязаны."
+  sessions: "<gray>Активные сессии: <white><count></white>"
+  recovery: "<gray>Осталось кодов восстановления: <white><count></white>"
+  last-login: "<gray>Последний подтверждённый вход: <white><date></white>"
+
+access:
+  interview-required: "<prefix><red>Этот сервер доступен только участникам с нужной ролью Discord."
+
+admin:
+  revoke-done: "<prefix><green>Сессии игрока <white><player></white> отозваны."
+  unlink-done: "<prefix><green><white><player></white> отвязан от <white><channel></white>."
+  ban-done: "<prefix><green>Сеть <white><network></white> забанена."
+  unban-done: "<prefix><green>Бан сети <white><network></white> снят."
+  bans-header: "<prefix><gray>Активные баны: <white><count></white>"
+  bans-entry: "<gray> - <white><network></white>, <gray>до <white><date></white>, выдал <white><actor></white>"
+  bans-none: "<prefix><gray>Активных банов нет."
+  audit-header: "<prefix><gray>Последние события для <white><player></white>:"
+  audit-entry: "<gray><date> <white><action></white> <dark_gray>от</dark_gray> <white><actor></white>"

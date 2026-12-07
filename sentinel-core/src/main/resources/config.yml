@@ -1,0 +1,107 @@
+# Sentinel 2.0 - main configuration
+#
+# Reload with /sentinel reload. Fields marked "restart" are read once at startup.
+# Environment variables in ${...} form are supported in secrets only.
+
+config-version: 1
+debug: false
+
+localization:
+  # Language of in-game messages and command output.
+  # Translations live in lang/<locale>.yml and inherit missing keys from lang/en.yml,
+  # so a translation may cover only part of the messages. Shipped: en, ru.
+  default-locale: en
+
+  # Use the Minecraft client locale for players who have not picked one explicitly.
+  # Players override their own choice with /sentinel lang <locale>.
+  use-client-locale: true
+
+storage:
+  # sqlite | h2 | mariadb | mysql | postgresql   (restart)
+  type: sqlite
+  # Used by sqlite and h2. Relative to the plugin data directory.   (restart)
+  file: sentinel.db
+  host: localhost
+  port: 5432
+  database: sentinel
+  username: sentinel
+  password: ${SENTINEL_DB_PASSWORD}
+  pool:
+    max-size: 6
+    min-idle: 1
+    connection-timeout: 5s
+
+authentication:
+  enabled: true
+  challenge-timeout: 90s
+
+  # Who must have a linked channel. Players outside these sets may link voluntarily.
+  required-for:
+    permissions: [sentinel.require]
+    groups: [admin, moderator]
+
+  # When a linked player is asked to confirm.
+  challenge-when:
+    no-session: true
+    new-network: true
+    new-client-brand: false
+
+  # What happens when a dependency is unreachable.
+  #   deny | allow            - storage
+  #   deny | allow | session-only - messengers; session-only lets a player in
+  #                           with a valid session and denies everyone else
+  failure-policy:
+    storage: deny
+    messengers: session-only
+
+sessions:
+  duration: 7d
+  trusted-duration: 30d
+  sliding: true
+  bind-to-network: true
+  ipv4-prefix: 32
+  ipv6-prefix: 64
+  max-per-account: 10
+
+linking:
+  code-length: 8
+  code-ttl: 5m
+  max-players-per-channel-account: 1
+  recovery-codes: 6
+
+security:
+  ip-ban:
+    enabled: true
+    default-duration: 30d
+    ipv6-prefix: 64
+  mask-address-in-prompts: true
+  rate-limits:
+    per-player: { requests: 3, period: 60s }
+    per-network: { requests: 5, period: 60s }
+    per-channel-account: { requests: 10, period: 60s }
+    prompt-cooldown: 15s
+
+audit:
+  retention: 90d
+
+# Which channels exist and in what order they are offered in /link.
+channels:
+  order: [discord, telegram, vk, totp]
+  disabled: []
+  # What counts as "2FA enabled" for the required-for rules.
+  required-capability: push-or-code
+
+# Per-backend access rules. On Velocity the target server name is matched;
+# on Paper the single entry named "default" applies.
+access:
+  servers:
+    default:
+      require-link: none
+    # rp-main:
+    #   require-link: discord
+    #   require-discord-role: { guild: "123456789012345678", role: "555555555555555555" }
+    #   deny-message-key: access.interview-required
+
+cluster:
+  enabled: false   # (restart)
+  node-id: proxy-1

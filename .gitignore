@@ -1,0 +1,44 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+# IntelliJ IDEA
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+
+# Visual Studio Code
+.vscode/
+
+# Eclipse / other IDEs
+.classpath
+.project
+.settings/
+bin/
+
+# Kotlin
+.kotlin/
+
+# Local runtime files
+run/
+logs/
+*.log
+secret.key
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local environment
+.env
+.env.*
+
+# Internal working documents and design sources (not part of the published repo)
+/Sentinel.md
+

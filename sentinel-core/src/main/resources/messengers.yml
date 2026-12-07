@@ -1,0 +1,33 @@
+# Sentinel 2.0 - channels (messengers)
+#
+# A channel can be disabled here without removing its addon or tokens.
+# Tokens are secrets: ${ENV} substitution works in this file.
+
+discord:
+  enabled: true
+  token: ${SENTINEL_DISCORD_TOKEN}
+  # global | guilds   (restart) - changing this clears the other command set
+  command-scope: guilds
+  guilds: ["123456789012345678"]
+  activity:
+    enabled: true
+    type: watching
+    text: "logins"
+  audit-channel: "234567890123456789"
+  admin-roles: ["345678901234567890"]
+
+telegram:
+  enabled: true
+  token: ${SENTINEL_TELEGRAM_TOKEN}
+  bot-username: MyServerGuardBot
+  audit-chat: -1001234567890
+  # Point this at a local Bot API server if you run one.
+  api-url: https://api.telegram.org
+
+vk:
+  enabled: false
+  group-id: 123456789
+  token: ${SENTINEL_VK_TOKEN}
+  # Check the current version at implementation time.
+  api-version: "5.199"
+  audit-peer: 2000000001

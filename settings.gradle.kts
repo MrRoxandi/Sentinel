@@ -1,0 +1,19 @@
+rootProject.name = "Sentinel"
+
+include(
+    "sentinel-api",
+    "sentinel-core",
+    "sentinel-storage",
+    "sentinel-messenger-discord",
+    "sentinel-messenger-telegram",
+    "sentinel-messenger-vk",
+    "sentinel-velocity",
+    "sentinel-paper",
+)
+
+dependencyResolutionManagement {
+    repositories {
+        mavenCentral()
+        maven("https://repo.papermc.io/repository/maven-public/")
+    }
+}
