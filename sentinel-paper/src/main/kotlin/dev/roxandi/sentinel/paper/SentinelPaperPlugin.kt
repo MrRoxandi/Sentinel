@@ -142,7 +142,7 @@ class SentinelPaperPlugin : JavaPlugin() {
             cfg.authentication.requiredFor.permissions.any { online.hasPermission(it) }
         }
         val messengers = MessengersConfigLoader(dataFolder.toPath()).load()
-        Startup.report(cfg, messengers, velocity = false)
+        Startup.report(cfg, messengers, needsWaitingServer = false)
         if (cfg.cluster.enabled) logger.warning("cluster.enabled has no effect on Paper")
         val discord = if (messengers.discord.enabled) DiscordChannel(messengers.discord, messages) else null
         val discordAccess = DiscordAccess { player, guild, role ->

@@ -220,9 +220,13 @@ Velocity is the main target for a network: Sentinel sits in front of the backend
 lets a verified connection through. The gate checks once per connection, so switching
 between servers afterwards does not touch the database.
 
-While a login is waiting for confirmation, the player is moved to the backend named by
-`authentication.waiting-server`; the target server is remembered and joined after approval.
-The waiting room never goes through the gate itself.
+While a login is waiting for confirmation, the player is held in a waiting room; the target
+server is remembered and joined after approval.
+
+- With LimboAPI installed, the room is a virtual world inside the proxy. Only `/link` and
+  `/2fa` typed there are passed to the proxy.
+- Otherwise it is the backend named by `authentication.waiting-server`, which never goes
+  through the gate itself.
 
 Paper is for standalone servers without a proxy and uses the configuration-phase dialog or the
 in-world hold described above.

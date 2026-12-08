@@ -1,14 +1,15 @@
 {
   "id": "sentinel",
   "name": "Sentinel",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Two-factor authentication confirmed in Discord, Telegram or VK.",
   "url": "https://github.com/MrRoxandi/Sentinel",
   "authors": ["Roxandi"],
   "dependencies": [
     { "id": "luckperms", "optional": true },
     { "id": "miniplaceholders", "optional": true },
-    { "id": "limboauth", "optional": true }
+    { "id": "limboauth", "optional": true },
+    { "id": "limboapi", "optional": true }
   ],
   "main": "dev.roxandi.sentinel.velocity.SentinelVelocityPlugin"
 }

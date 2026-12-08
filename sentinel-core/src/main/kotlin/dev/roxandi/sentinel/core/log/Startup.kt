@@ -22,8 +22,8 @@ object Startup {
         Log.info("v$version on $platform - second factor for Minecraft logins")
     }
 
-    /** [velocity] enables the checks that only make sense behind a proxy. */
-    fun report(config: SentinelConfig, messengers: MessengersConfig, velocity: Boolean) {
+    /** [needsWaitingServer] is set on a proxy that has no other place to hold a player. */
+    fun report(config: SentinelConfig, messengers: MessengersConfig, needsWaitingServer: Boolean) {
         val enabled = listOfNotNull(
             "discord".takeIf { messengers.discord.enabled },
             "telegram".takeIf { messengers.telegram.enabled },
@@ -33,10 +33,10 @@ object Startup {
             "storage=${config.storage.type.name.lowercase()} messengers=${enabled.ifEmpty { listOf("none") }.joinToString(",")} " +
                 "locale=${config.localization.defaultLocale} debug=${config.debug}",
         )
-        warnings(config, messengers, velocity).forEach(Log::warn)
+        warnings(config, messengers, needsWaitingServer).forEach(Log::warn)
     }
 
-    internal fun warnings(config: SentinelConfig, messengers: MessengersConfig, velocity: Boolean): List<String> =
+    internal fun warnings(config: SentinelConfig, messengers: MessengersConfig, needsWaitingServer: Boolean): List<String> =
         buildList {
             val auth = config.authentication
             if (!auth.enabled) add("authentication.enabled is false: nobody is asked for a second factor")
@@ -46,7 +46,7 @@ object Startup {
             if (auth.failurePolicy.messengers == FailurePolicy.ALLOW) {
                 add("failure-policy.messengers is allow: players get in while no card can be delivered")
             }
-            if (velocity && auth.waitingServer == null) {
+            if (needsWaitingServer && auth.waitingServer == null) {
                 add("authentication.waiting-server is empty: challenged players are disconnected")
             }
             if (messengers.discord.enabled && messengers.discord.token.isBlank()) {

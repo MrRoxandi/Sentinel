@@ -21,8 +21,12 @@
 2. Open [messengers.yml](../configuration/messengers.md), enable the bots you use and give
    them tokens. Disable the others: the shipped file has Discord and Telegram enabled with
    placeholder ids.
-3. Velocity: create a small backend where players wait, and set
-   `authentication.waiting-server` in [config.yml](../configuration/config.md) to its name.
+3. Velocity: give players a place to wait. Either install
+   [LimboAPI](https://github.com/Elytrium/LimboAPI), which needs no configuration, or create
+   a small backend and set `authentication.waiting-server` in
+   [config.yml](../configuration/config.md) to its name.
+   Pick the LimboAPI release that matches your proxy: 1.2.0 needs Java 25 and a recent
+   Velocity, and shuts an older proxy down.
 4. Restart. Check the log: Sentinel prints its setup and warns about missing tokens and other
    risky settings.
 5. Join and run `/link`. Send the shown code to the bot.

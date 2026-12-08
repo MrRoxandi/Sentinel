@@ -63,7 +63,8 @@ Requires Java 21 and either Velocity 3.4+ or Paper 1.21.x / 26.x (26.x servers n
    `Sentinel-Velocity` for a proxy network, `Sentinel-Paper` for a single server.
 2. Put it into `plugins/` and start the server once to generate the configuration.
    For TOTP, also put `Sentinel-TOTP` into the `addons/` folder of the plugin directory.
-3. Add the bot tokens to `messengers.yml`. On Velocity, set `authentication.waiting-server`
+3. Add the bot tokens to `messengers.yml`. On Velocity, either install
+   [LimboAPI](https://github.com/Elytrium/LimboAPI) or set `authentication.waiting-server`
    in `config.yml` to the backend where players wait for approval.
 4. Restart, then link your account with `/link`.
 

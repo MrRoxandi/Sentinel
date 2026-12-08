@@ -11,6 +11,8 @@ dependencies {
     compileOnly(libs.velocity.api)
     compileOnly(libs.luckperms.api)
     compileOnly(libs.miniplaceholders.api)
+    // MIT-licensed API only; the AGPL plugin itself is never bundled.
+    compileOnly(libs.limboapi) { isTransitive = false }
 
     implementation(project(":sentinel-core"))
     implementation(project(":sentinel-storage"))
@@ -19,6 +21,9 @@ dependencies {
     implementation(project(":sentinel-messenger-vk"))
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.cloud.velocity)
+
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }
 
 // On a case-insensitive file system the thin jar would otherwise overwrite the shaded one.

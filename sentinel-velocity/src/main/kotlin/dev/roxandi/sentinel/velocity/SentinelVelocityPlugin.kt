@@ -3,6 +3,7 @@
 
 package dev.roxandi.sentinel.velocity
 
+import com.google.inject.Inject
 import com.velocitypowered.api.command.CommandSource
 import dev.roxandi.sentinel.core.log.Log
 import dev.roxandi.sentinel.core.log.warnOnFailure
@@ -60,7 +61,6 @@ import dev.roxandi.sentinel.vk.VkChannel
 import java.nio.file.Path
 import java.time.Clock
 import java.util.concurrent.atomic.AtomicReference
-import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -76,7 +76,7 @@ import org.slf4j.Logger
 @Plugin(
     id = "sentinel",
     name = "Sentinel",
-    version = "2.0.0",
+    version = "2.1.0",
     description = "Two-factor authentication confirmed in Discord, Telegram or VK.",
     authors = ["Roxandi"],
 )
@@ -113,6 +113,7 @@ class SentinelVelocityPlugin @Inject constructor(
     private var clusterCoordinator: ClusterCoordinator? = null
     private var geoProvider: MaxMindGeoProvider? = null
     private var metricsServer: MetricsServer? = null
+    private var virtualLimbo: VirtualLimbo? = null
 
     private var database: SentinelDatabase? = null
     private val configRef = AtomicReference(SentinelConfig())
@@ -175,7 +176,8 @@ class SentinelVelocityPlugin @Inject constructor(
             ?.let { MaxMindGeoProvider.open(dataDir.resolve(it)) }
         geoProvider = geo
 
-        val platform = VelocityPlatform(proxy, cfg.authentication.waitingServer, messages, logger)
+        virtualLimbo = VirtualLimbo.create(proxy, messages)
+        val platform = VelocityPlatform(proxy, cfg.authentication.waitingServer, messages, logger, virtualLimbo)
         val luckPerms = LuckPermsBridge(proxy, logger)
         val placeholders = MiniPlaceholdersBridge(proxy)
         val requirement = TwoFactorRequirement { player ->
@@ -185,7 +187,14 @@ class SentinelVelocityPlugin @Inject constructor(
                 luckPerms.groups(player).any { it in required.groups }
         }
         val messengers = MessengersConfigLoader(dataDir).load()
-        Startup.report(cfg, messengers, velocity = true)
+        // Without the virtual limbo, challenged players need a real backend to wait on.
+        Startup.report(cfg, messengers, needsWaitingServer = virtualLimbo == null)
+        val waiting = cfg.authentication.waitingServer
+        if (virtualLimbo != null) {
+            logger.info("Challenged players wait in the LimboAPI virtual limbo")
+        } else if (waiting != null && proxy.getServer(waiting).isEmpty) {
+            logger.warn("Waiting server '{}' is not in velocity.toml: challenged players are disconnected", waiting)
+        }
         val discordChannel = if (messengers.discord.enabled) DiscordChannel(messengers.discord, messages) else null
         val discordAccess = DiscordAccess { player, guild, role ->
             val link = links.forPlayer(player).firstOrNull { it.channel == ChannelId.DISCORD }
@@ -271,7 +280,7 @@ class SentinelVelocityPlugin @Inject constructor(
             coordinator.start { event -> core.applyClusterEvent(event) }
         }
 
-        proxy.eventManager.register(this, VelocityGateListener(core, scope, { config().authentication.waitingServer }) { config().authentication.enabled })
+        proxy.eventManager.register(this, VelocityGateListener(core, scope, { config().authentication.waitingServer.takeIf { virtualLimbo == null } }) { config().authentication.enabled })
         registerCommands()
         started = true
 
@@ -339,6 +348,7 @@ class SentinelVelocityPlugin @Inject constructor(
         runCatching { geoProvider?.close() }
         addonManager.let { runCatching { it.close() } }
         runBlocking { runCatching { core.close() }.onFailure { logger.warn("Core shutdown failed", it) } }
+        runCatching { virtualLimbo?.close() }
         database?.close()
         scope.cancel()
     }

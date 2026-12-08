@@ -24,7 +24,7 @@ import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-@AddonInfo(id = "totp", version = "2.0.0", apiVersion = API_VERSION, authors = ["Roxandi"])
+@AddonInfo(id = "totp", version = "2.1.0", apiVersion = API_VERSION, authors = ["Roxandi"])
 class TotpAddon : SentinelAddon {
     override fun channels(): List<AuthChannel> = listOf(TotpChannel())
 }

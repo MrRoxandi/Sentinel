@@ -45,7 +45,7 @@ whole of `messengers.yml` and `lang/`.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `enabled` | `true` | `false` lets everyone in without a second factor. |
-| `waiting-server` | `limbo` | Velocity: backend where a challenged player waits. Empty disconnects instead. |
+| `waiting-server` | `limbo` | Velocity: backend where a challenged player waits. Empty disconnects instead. Not used with [LimboAPI](https://github.com/Elytrium/LimboAPI). |
 | `challenge-timeout` | `90s` | Time to confirm a login. |
 | `required-for.permissions` | `[sentinel.require]` | Players with any of these must have a link. |
 | `required-for.groups` | `[admin, moderator]` | LuckPerms groups that must have a link (Velocity only). |

@@ -15,18 +15,21 @@ import org.slf4j.Logger
 /**
  * Velocity side of the gate.
  *
- * A challenged player is moved to a configured waiting backend instead of the target; the
- * target is remembered in [ConnectionInfo] and used again when the login is approved.
+ * A challenged player waits in the [VirtualLimbo] when LimboAPI is installed, otherwise on
+ * the configured waiting backend. The target is remembered in [ConnectionInfo] and used
+ * again when the login is approved.
  */
 class VelocityPlatform(
     private val proxy: ProxyServer,
     private val waitingServer: String?,
     private val messages: Messages,
     private val logger: Logger,
+    private val limbo: VirtualLimbo? = null,
 ) : PlatformGate {
 
     override suspend fun hold(challenge: Challenge) {
         val player = player(challenge.connection) ?: return
+        if (limbo != null) return limbo.hold(player)
         if (waitingServer == null) {
             logger.warn(
                 "No authentication.waiting-server configured; {} is refused instead of being held",
@@ -52,7 +55,7 @@ class VelocityPlatform(
     override suspend fun release(conn: ConnectionInfo) {
         val player = player(conn) ?: return
         val target = conn.targetServer?.let { proxy.getServer(it).orElse(null) } ?: return
-        player.createConnectionRequest(target).connect()
+        if (limbo?.release(player, target) != true) player.createConnectionRequest(target).connect()
     }
 
     override suspend fun kick(conn: ConnectionInfo, message: Component) {
@@ -60,7 +63,8 @@ class VelocityPlatform(
     }
 
     override suspend fun tell(conn: ConnectionInfo, message: Component) {
-        player(conn)?.sendMessage(message)
+        val player = player(conn) ?: return
+        if (limbo?.tell(player, message) != true) player.sendMessage(message)
     }
 
     private fun player(conn: ConnectionInfo): Player? =

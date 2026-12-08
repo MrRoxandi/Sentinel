@@ -17,5 +17,8 @@ dependencyResolutionManagement {
     repositories {
         mavenCentral()
         maven("https://repo.papermc.io/repository/maven-public/")
+        maven("https://maven.elytrium.net/repo/") {
+            content { includeGroup("net.elytrium.limboapi") }
+        }
     }
 }

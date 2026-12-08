@@ -6,6 +6,16 @@ All notable changes to Sentinel are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Velocity: with [LimboAPI](https://github.com/Elytrium/LimboAPI) installed, challenged
+  players wait in a virtual world inside the proxy; no waiting backend is needed.
+- A startup warning when `authentication.waiting-server` names an unknown server.
+
+### Fixed
+
+- The Velocity plugin did not load on Velocity 4.
+
 ## [2.0.0] - 2026-12-07
 
 First release of the Kotlin rewrite.
