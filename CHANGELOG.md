@@ -6,6 +6,8 @@ All notable changes to Sentinel are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-08
+
 ### Added
 
 - Velocity: with [LimboAPI](https://github.com/Elytrium/LimboAPI) installed, challenged
@@ -76,5 +78,6 @@ First release of the Kotlin rewrite.
 - Accounts with a linked channel cannot change links before the login passed 2FA, and a held
   player cannot run `/sentinel` commands.
 
-[Unreleased]: https://github.com/MrRoxandi/Sentinel/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/MrRoxandi/Sentinel/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/MrRoxandi/Sentinel/releases/tag/v2.1.0
 [2.0.0]: https://github.com/MrRoxandi/Sentinel/releases/tag/v2.0.0
