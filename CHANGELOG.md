@@ -15,6 +15,9 @@ All notable changes to Sentinel are documented here. The format follows
 ### Fixed
 
 - The Velocity plugin did not load on Velocity 4.
+- Login cards were not sent when the client had not reported its language yet.
+- Velocity players who needed no confirmation could see "You are already connecting to a
+  server" on join.
 
 ## [2.0.0] - 2026-12-07
 

@@ -717,7 +717,7 @@ class SentinelCore(
             val cfg = configProvider()
             val conn = effect.challenge.connection
             val locale = accounts.get(player)?.locale
-                ?: if (cfg.localization.useClientLocale) conn.clientLocale else null
+                ?: conn.clientLocale.takeIf { cfg.localization.useClientLocale }
                 ?: cfg.localization.defaultLocale
             val prompt = SecondApprovalPrompt(
                 challengeId = effect.challenge.id,

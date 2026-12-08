@@ -77,7 +77,7 @@ class PromptService(
         val linked = links.forPlayer(challenge.connection.playerId).filter { it.notify }
         val accountLocale = localeOf(challenge.connection.playerId)
         val locale = accountLocale
-            ?: if (cfg.localization.useClientLocale) challenge.connection.clientLocale else null
+            ?: challenge.connection.clientLocale.takeIf { cfg.localization.useClientLocale }
             ?: cfg.localization.defaultLocale
 
         val prompt = LoginPrompt(

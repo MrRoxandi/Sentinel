@@ -9,6 +9,8 @@ import dev.roxandi.sentinel.core.locale.Messages
 import dev.roxandi.sentinel.core.model.Challenge
 import dev.roxandi.sentinel.core.model.ConnectionInfo
 import dev.roxandi.sentinel.core.platform.PlatformGate
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import net.kyori.adventure.text.Component
 import org.slf4j.Logger
 
@@ -27,8 +29,12 @@ class VelocityPlatform(
     private val limbo: VirtualLimbo? = null,
 ) : PlatformGate {
 
+    /** Connection currently held, per player. */
+    private val held = ConcurrentHashMap<UUID, UUID>()
+
     override suspend fun hold(challenge: Challenge) {
         val player = player(challenge.connection) ?: return
+        held[player.uniqueId] = challenge.connection.connectionId
         if (limbo != null) return limbo.hold(player)
         if (waitingServer == null) {
             logger.warn(
@@ -53,6 +59,9 @@ class VelocityPlatform(
     }
 
     override suspend fun release(conn: ConnectionInfo) {
+        // Also called when a login is allowed outright; a second connection request would
+        // then race the one Velocity is already making.
+        if (!held.remove(conn.playerId.value, conn.connectionId)) return
         val player = player(conn) ?: return
         val target = conn.targetServer?.let { proxy.getServer(it).orElse(null) } ?: return
         if (limbo?.release(player, target) != true) player.createConnectionRequest(target).connect()
