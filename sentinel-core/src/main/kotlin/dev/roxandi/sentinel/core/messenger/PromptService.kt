@@ -4,6 +4,8 @@
 package dev.roxandi.sentinel.core.messenger
 
 import dev.roxandi.sentinel.api.ChannelAccount
+import dev.roxandi.sentinel.core.log.Log
+import dev.roxandi.sentinel.core.log.warnOnFailure
 import dev.roxandi.sentinel.api.ChannelId
 import dev.roxandi.sentinel.api.ChallengeId
 import dev.roxandi.sentinel.api.Decision
@@ -11,6 +13,7 @@ import dev.roxandi.sentinel.api.DeliveryRef
 import dev.roxandi.sentinel.api.LoginPrompt
 import dev.roxandi.sentinel.api.PromptOutcome
 import dev.roxandi.sentinel.api.channel.AuthChannel
+import dev.roxandi.sentinel.api.channel.Capability
 import dev.roxandi.sentinel.core.config.SentinelConfig
 import dev.roxandi.sentinel.core.model.Challenge
 import dev.roxandi.sentinel.core.net.Networks
@@ -109,7 +112,10 @@ class PromptService(
                             val account = ChannelAccount(link.channel, link.externalId)
                             channel.deliver(account, prompt)?.let { Delivery(link.channel, account, it, prompt) }
                         }
-                    }.getOrNull()
+                    }
+                        .warnOnFailure { "Card for ${prompt.player} could not be sent through ${link.channel}" }
+                        .getOrNull()
+                        .also { Log.debug("prompt") { "${prompt.player} ${link.channel} delivered=${it != null}" } }
                 }
             }
         }.mapNotNull { it }.awaitAll().filterNotNull()
@@ -126,9 +132,20 @@ class PromptService(
                 ),
             )
         }
-        if (results.isNotEmpty()) delivered[challenge.id] = results else owners.remove(challenge.id)
-        results.isNotEmpty()
+        // A code channel has no card to deliver: the player already holds what they need.
+        val reachable = results.isNotEmpty() || acceptsCode(challenge.connection.playerId)
+        if (results.isNotEmpty()) delivered[challenge.id] = results
+        if (!reachable) {
+            owners.remove(challenge.id)
+            Log.warn("No channel could reach ${prompt.player}; failure-policy.messengers applies")
+        }
+        reachable
     }
+
+    suspend fun acceptsCode(player: dev.roxandi.sentinel.core.model.PlayerId): Boolean =
+        links.forPlayer(player).any {
+            channels.get(it.channel)?.capabilities?.contains(Capability.CODE_VERIFICATION) == true
+        }
 
     suspend fun close(challengeId: ChallengeId, outcome: PromptOutcome) {
         owners.remove(challengeId)
@@ -137,6 +154,7 @@ class PromptService(
             val channel = channels.get(card.channel)
             if (channel != null) {
                 runCatching { withTimeoutOrNull(CONCLUDE_TIMEOUT_MS) { channel.conclude(card.ref, card.prompt, outcome) } }
+                    .warnOnFailure { "Card in ${card.channel} could not be closed" }
             }
         }
         journal.close(challengeId, clock.instant())

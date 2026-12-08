@@ -19,7 +19,8 @@ discord:
 ```
 
 The player must be in one of the configured LuckPerms groups (Velocity) or have the
-`group.<name>` permission (Paper). The service channel must be a text channel the bot can
+`group.<name>` permission (Paper). On Paper such servers use the in-world hold instead of the
+login dialog. The service channel must be a text channel the bot can
 write to; admins are recognised by `admin-roles` (role ids, not user ids).
 
 ## Flow

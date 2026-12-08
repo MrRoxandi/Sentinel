@@ -3,6 +3,7 @@
 
 package dev.roxandi.sentinel.core.roles
 
+import dev.roxandi.sentinel.core.log.Log
 import dev.roxandi.sentinel.core.config.RoleCondition
 import dev.roxandi.sentinel.core.config.RoleDirection
 import dev.roxandi.sentinel.core.config.RoleTarget
@@ -77,6 +78,9 @@ class RoleSync(
                     grants.record(discordId, target)
                     added++
                     addedTargets += target
+                    Log.debug("roles") { "added $target to $discordId" }
+                } else {
+                    Log.warn("Discord role $target was not granted to $discordId (check the bot's role position)")
                 }
             }
 
@@ -85,6 +89,7 @@ class RoleSync(
                 if (gateway.removeRole(target.guildId, discordId, target.roleId)) {
                     grants.forget(discordId, target)
                     removed++
+                    Log.debug("roles") { "removed $target from $discordId" }
                 }
             }
 

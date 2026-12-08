@@ -4,6 +4,8 @@
 package dev.roxandi.sentinel.core.cluster
 
 import java.time.Clock
+import dev.roxandi.sentinel.core.log.Log
+import dev.roxandi.sentinel.core.log.warnOnFailure
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -70,8 +72,11 @@ class ClusterCoordinator(
     private suspend fun leaderLoop() {
         while (scope.isActive) {
             val now = clock.instant()
-            val elected = store.acquire(leaseName, nodeId, leaseTtl, now) ||
-                store.renew(leaseName, nodeId, leaseTtl, now)
+            // A database hiccup must not end the loop; without the lease this node stands down.
+            val elected = runCatching {
+                store.acquire(leaseName, nodeId, leaseTtl, now) || store.renew(leaseName, nodeId, leaseTtl, now)
+            }.warnOnFailure { "Cluster lease could not be renewed" }.getOrDefault(false)
+            if (elected != _isLeader.value) Log.info("Cluster node $nodeId leader=$elected")
             _isLeader.value = elected
             delay(renewEvery.toMillis())
         }
@@ -79,8 +84,13 @@ class ClusterCoordinator(
 
     private suspend fun eventLoop(onEvent: suspend (ClusterEvent) -> Unit) {
         while (scope.isActive) {
-            val events = runCatching { store.poll(nodeId, 50, clock.instant()) }.getOrDefault(emptyList())
-            events.forEach { event -> runCatching { onEvent(event) } }
+            val events = runCatching { store.poll(nodeId, 50, clock.instant()) }
+                .warnOnFailure { "Cluster events could not be read" }
+                .getOrDefault(emptyList())
+            events.forEach { event ->
+                Log.debug("cluster") { "event=${event.kind} from=${event.nodeId}" }
+                runCatching { onEvent(event) }.warnOnFailure { "Cluster event ${event.kind} failed" }
+            }
             delay(1_000)
         }
     }

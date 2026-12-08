@@ -28,6 +28,8 @@ command:
     set: "<prefix><green>Language set to <white><locale></white>."
     unknown: "<prefix><red>No language file for <white><locale></white>."
   usage:
+    unlink: "/2fa unlink <channel>"
+    code: "/2fa code <digits>"
     recover: "/2fa recover <code>"
     resend: "/2fa resend"
     admin: "/sentinel <reload|status|revoke|info|ban|unban|bans|roles>"
@@ -37,7 +39,7 @@ command:
     ban: "/sentinel ban <ip|cidr> [reason]"
     unban: "/sentinel unban <ip|cidr>"
     network: "ip or cidr"
-    lang: "/sentinel lang <en|ru>"
+    lang: "/2fa lang <en|ru>"
   reload:
     done: "<prefix><green>Configuration reloaded. Applied: <white><applied></white>."
     restart-required: "<prefix><yellow>Restart required for: <white><pending></white>."
@@ -45,6 +47,9 @@ command:
     problem: "<prefix> <dark_red>-</dark_red> <white><path></white>: <gray><problem>"
 
 link:
+  setup-uri: "<prefix><aqua><underlined>Click to copy the otpauth link</underlined></aqua><gray>, or type the key below into your authenticator app."
+  setup-code: "<prefix><gray>Enter the current code with <white>/2fa code 123456</white>."
+  setup-failed: "<prefix><red>Setup was cancelled or the code did not match."
   code: "<prefix><gray>Send this code to <white><channel></white> within <white><minutes></white> min: <click:copy_to_clipboard:<code>><aqua><bold><code></bold></aqua></click>"
   open: "<prefix><gray>Open the bot: <click:open_url:'<url>'><aqua><url></aqua></click>"
   minecraft-code: "<prefix><gray>Code for <white><player></white>, valid for <white><minutes></white> min: <white><code></white><newline><gray>Type it in game: <white>/link <code></white>"
@@ -67,6 +72,8 @@ link:
   unknown-channel: "<prefix><red>Unknown channel <white><channel></white>."
 
 auth:
+  frozen: "<prefix><red>This account is frozen.<newline><gray>Reason: <white><reason></white>"
+  rate-limited: "<prefix><red>Too many login attempts. Wait a minute and reconnect."
   link-required: "<prefix><red>This server requires two-factor authentication. Run <white>/link</white> to connect Discord, Telegram or VK."
   banned: "<prefix><red>Your network is blocked.<newline><gray>Reason: <white><reason></white>"
   denied: "<prefix><red>Login denied."
@@ -77,6 +84,14 @@ auth:
   grant-failed: "<prefix><red>Could not save the session. Please try again."
 
 waiting:
+  code-hint: "<prefix><gray>You can also type <white>/2fa code 123456</white> from your authenticator app."
+  code-accepted: "<prefix><green>Code accepted."
+  code-invalid: "<prefix><red>Wrong or already used code."
+  code-limited: "<prefix><yellow>Too many attempts. Wait a minute."
+  dialog-resend: "Send again"
+  dialog-cancel: "Disconnect"
+  dialog-submit: "Submit code"
+  dialog-code: "Authenticator code"
   title: "<aqua>Confirm your login"
   subtitle: "<gray>Sent to <white><channels></white>"
   actionbar: "<gray>Waiting for confirmation <dark_gray>|</dark_gray> <white><seconds>s"
@@ -88,6 +103,7 @@ waiting:
   dialog-body: "<gray>The request was sent to <white><channels></white>.<newline>It expires in <white><seconds></white> seconds."
 
 prompt:
+  invalid: "This request is no longer valid."
   title: "Login request"
   player: "Player"
   address: "Address"
@@ -121,6 +137,10 @@ session:
   none: "<prefix><gray>No active sessions."
   revoked-all: "<prefix><green>All sessions revoked."
   revoked-current: "<prefix><green>All sessions revoked, except the current one."
+
+account:
+  frozen-self: "<prefix><yellow>Your account is frozen."
+  unfrozen-self: "<prefix><green>Your account is unfrozen."
 
 notify:
   on: "<prefix><green>Login notifications enabled."
@@ -170,6 +190,8 @@ access:
   interview-required: "<prefix><red>This server is available only to members with the required Discord role."
 
 admin:
+  debug-on: "<prefix><yellow>Debug logging is on until the next reload."
+  debug-off: "<prefix><green>Debug logging is off."
   status: "<prefix><gray>Storage: <white><storage></white><newline>Channels: <white><channels></white><newline>Active players: <white><actors></white>"
   never: "never"
   revoke-done: "<prefix><green>Sessions of <white><player></white> revoked."
@@ -198,6 +220,10 @@ ban:
 # Discord slash command descriptions (Discord does not render MiniMessage).
 discord:
   command:
+    freeze-context: "Sentinel: freeze account"
+    status-context: "Sentinel: account status"
+    code-modal: "Code shown in game"
+    reason-modal: "Reason shown to the player"
     link: "Link a Minecraft account"
     code-option: "Code shown in game"
     minecraft-option: "Your Minecraft name"

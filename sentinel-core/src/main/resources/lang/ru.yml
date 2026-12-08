@@ -22,6 +22,8 @@ command:
     unknown: "<prefix><red>Нет файла языка для <white><locale></white>."
   guild-not-allowed: "<prefix><red>Изменять привязку можно только с настроенных серверов Discord."
   usage:
+    unlink: "/2fa unlink <channel>"
+    code: "/2fa code <цифры>"
     recover: "/2fa recover <code>"
     resend: "/2fa resend"
     admin: "/sentinel <reload|status|revoke|info|ban|unban|bans>"
@@ -31,7 +33,7 @@ command:
     ban: "/sentinel ban <ip|cidr> [reason]"
     unban: "/sentinel unban <ip|cidr>"
     network: "ip или cidr"
-    lang: "/sentinel lang <en|ru>"
+    lang: "/2fa lang <en|ru>"
   player-only: "<prefix><red>Эта команда доступна только в игре."
   no-permission: "<prefix><red>У вас нет прав на эту команду."
   unknown-subcommand: "<prefix><red>Неизвестная подкоманда <white><input></white>."
@@ -45,6 +47,9 @@ command:
     problem: "<prefix> <dark_red>-</dark_red> <white><path></white>: <gray><problem>"
 
 link:
+  setup-uri: "<prefix><aqua><underlined>Нажмите, чтобы скопировать otpauth-ссылку</underlined></aqua><gray>, или введите ключ ниже в приложении-аутентификаторе."
+  setup-code: "<prefix><gray>Введите текущий код: <white>/2fa code 123456</white>."
+  setup-failed: "<prefix><red>Настройка отменена или код не подошёл."
   code: "<prefix><gray>Отправьте этот код в <white><channel></white> в течение <white><minutes></white> мин: <click:copy_to_clipboard:<code>><aqua><bold><code></bold></aqua></click>"
   open: "<prefix><gray>Откройте бота: <click:open_url:'<url>'><aqua><url></aqua></click>"
   minecraft-code: "<prefix><gray>Код для <white><player></white>, действует <white><minutes></white> мин: <white><code></white><newline><gray>Введите в игре: <white>/link <code></white>"
@@ -67,8 +72,6 @@ link:
   unknown-channel: "<prefix><red>Неизвестный канал <white><channel></white>."
 
 auth:
-  frozen-self: "<prefix><yellow>Аккаунт заморожен. Вход заблокирован до разморозки."
-  unfrozen-self: "<prefix><green>Аккаунт разморожен."
   frozen: "<prefix><red>Аккаунт заморожен.<newline><gray>Причина: <white><reason></white>"
   rate-limited: "<prefix><red>Слишком много попыток входа. Подождите минуту и переподключитесь."
   link-required: "<prefix><red>Этот сервер требует двухфакторную аутентификацию. Выполните <white>/link</white>, чтобы подключить Discord, Telegram или VK."
@@ -81,6 +84,14 @@ auth:
   grant-failed: "<prefix><red>Не удалось сохранить сессию. Попробуйте ещё раз."
 
 waiting:
+  code-hint: "<prefix><gray>Можно также ввести <white>/2fa code 123456</white> из приложения-аутентификатора."
+  code-accepted: "<prefix><green>Код принят."
+  code-invalid: "<prefix><red>Неверный или уже использованный код."
+  code-limited: "<prefix><yellow>Слишком много попыток. Подождите минуту."
+  dialog-resend: "Отправить снова"
+  dialog-cancel: "Отключиться"
+  dialog-submit: "Отправить код"
+  dialog-code: "Код из аутентификатора"
   title: "<aqua>Подтвердите вход"
   subtitle: "<gray>Отправлено в <white><channels></white>"
   actionbar: "<gray>Ожидание подтверждения <dark_gray>|</dark_gray> <white><seconds>с"
@@ -92,6 +103,7 @@ waiting:
   dialog-body: "<gray>Запрос отправлен в <white><channels></white>.<newline>Он истечёт через <white><seconds></white> секунд."
 
 prompt:
+  invalid: "Этот запрос больше не действует."
   title: "Запрос на вход"
   player: "Игрок"
   address: "Адрес"
@@ -125,6 +137,10 @@ session:
   none: "<prefix><gray>Активных сессий нет."
   revoked-all: "<prefix><green>Все сессии отозваны."
   revoked-current: "<prefix><green>Все сессии отозваны, кроме текущей."
+
+account:
+  frozen-self: "<prefix><yellow>Ваш аккаунт заморожен."
+  unfrozen-self: "<prefix><green>Ваш аккаунт разморожен."
 
 notify:
   on: "<prefix><green>Уведомления о входах включены."
@@ -171,6 +187,8 @@ access:
   interview-required: "<prefix><red>Этот сервер доступен только участникам с нужной ролью Discord."
 
 admin:
+  debug-on: "<prefix><yellow>Отладочный лог включён до следующей перезагрузки конфигурации."
+  debug-off: "<prefix><green>Отладочный лог выключен."
   never: "бессрочно"
   status: "<prefix><gray>Хранилище: <white><storage></white><newline>Каналы: <white><channels></white><newline>Активных игроков: <white><actors></white>"
   revoke-done: "<prefix><green>Сессии игрока <white><player></white> отозваны."
@@ -197,6 +215,10 @@ ban:
 
 discord:
   command:
+    freeze-context: "Sentinel: заморозить"
+    status-context: "Sentinel: статус аккаунта"
+    code-modal: "Код из игры"
+    reason-modal: "Причина, которую увидит игрок"
     link: "Привязать игровой аккаунт"
     code-option: "Код из игры"
     minecraft-option: "Ваш ник в Minecraft"

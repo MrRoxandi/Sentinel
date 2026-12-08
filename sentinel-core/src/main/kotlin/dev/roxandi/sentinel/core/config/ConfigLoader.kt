@@ -163,6 +163,7 @@ class ConfigLoader(
                     storage = failurePolicy("authentication.failure-policy.storage", default.failurePolicy.storage),
                     messengers = failurePolicy("authentication.failure-policy.messengers", default.failurePolicy.messengers),
                 ),
+                fourEyes = FourEyesConfig(strings("authentication.four-eyes.groups", default.fourEyes.groups)),
             )
         }
 

@@ -59,6 +59,10 @@ class VelocityPlatform(
         player(conn)?.disconnect(message)
     }
 
+    override suspend fun tell(conn: ConnectionInfo, message: Component) {
+        player(conn)?.sendMessage(message)
+    }
+
     private fun player(conn: ConnectionInfo): Player? =
         proxy.getPlayer(conn.playerId.value).orElse(null)
 }

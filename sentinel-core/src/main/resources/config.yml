@@ -4,6 +4,7 @@
 # Environment variables in ${...} form are supported in secrets only.
 
 config-version: 1
+# Verbose log: state transitions, verdicts, deliveries. /sentinel debug toggles it at runtime.
 debug: false
 
 localization:
@@ -13,7 +14,7 @@ localization:
   default-locale: en
 
   # Use the Minecraft client locale for players who have not picked one explicitly.
-  # Players override their own choice with /sentinel lang <locale>.
+  # Players override their own choice with /2fa lang <locale>.
   use-client-locale: true
 
 storage:
@@ -57,6 +58,11 @@ authentication:
     storage: deny
     messengers: session-only
 
+  # Logins of these groups also need a second admin (messengers.yml: service-channel,
+  # admin-roles). Velocity reads LuckPerms groups, Paper the group.<name> permission.
+  four-eyes:
+    groups: []
+
 sessions:
   duration: 7d
   trusted-duration: 30d
@@ -89,6 +95,13 @@ security:
 
 audit:
   retention: 90d
+
+# Prometheus endpoint, see docs/features/metrics.md.   (restart)
+metrics:
+  enabled: false
+  bind: 127.0.0.1
+  port: 9100
+  path: /metrics
 
 # Which channels exist and in what order they are offered in /link.
 channels:

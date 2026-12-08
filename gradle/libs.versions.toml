@@ -21,7 +21,8 @@ junit = "6.1.3"
 shadow = "9.6.1"
 
 # Platform APIs and integrations
-paper = "1.21-R0.1-SNAPSHOT"
+# 1.21.8 for the dialog API; everything else must keep working on 1.21 (see PaperDialogGate).
+paper = "1.21.8-R0.1-SNAPSHOT"
 velocity = "3.4.0"
 cloud = "2.0.1"
 mccoroutine = "2.23.0"

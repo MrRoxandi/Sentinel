@@ -174,7 +174,7 @@ interface ChannelContext {
     suspend fun issueRecoveryCodes(player: PlayerRef): List<String>
 
     /** Self-service freeze; a frozen account cannot log in. */
-    suspend fun setFrozen(player: PlayerRef, frozen: Boolean, reason: String? = null): Boolean
+    suspend fun setFrozen(player: PlayerRef, frozen: Boolean, reason: String? = null, actor: String? = null): Boolean
 
     suspend fun history(player: PlayerRef, limit: Int = 20): List<LoginHistoryEntry>
 

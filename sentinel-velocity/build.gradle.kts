@@ -21,6 +21,11 @@ dependencies {
     implementation(libs.cloud.velocity)
 }
 
+// On a case-insensitive file system the thin jar would otherwise overwrite the shaded one.
+tasks.jar {
+    archiveClassifier = "plain"
+}
+
 tasks.shadowJar {
     mergeServiceFiles()
     archiveFileName = "Sentinel-Velocity-${project.version}.jar"

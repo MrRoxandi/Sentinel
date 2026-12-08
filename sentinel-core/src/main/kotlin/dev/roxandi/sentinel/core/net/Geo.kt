@@ -4,6 +4,8 @@
 package dev.roxandi.sentinel.core.net
 
 import com.maxmind.geoip2.DatabaseReader
+import dev.roxandi.sentinel.core.log.Log
+import dev.roxandi.sentinel.core.log.warnOnFailure
 import java.net.InetAddress
 import java.nio.file.Files
 import java.nio.file.Path
@@ -34,10 +36,13 @@ class MaxMindGeoProvider private constructor(private val reader: DatabaseReader?
 
     companion object {
         fun open(database: Path): MaxMindGeoProvider? {
-            if (!Files.isRegularFile(database)) return null
+            if (!Files.isRegularFile(database)) {
+                Log.info("No GeoIP database at $database; country checks are off")
+                return null
+            }
             return runCatching {
                 MaxMindGeoProvider(DatabaseReader.Builder(database.toFile()).build())
-            }.getOrNull()
+            }.warnOnFailure { "GeoIP database $database could not be opened" }.getOrNull()
         }
     }
 }

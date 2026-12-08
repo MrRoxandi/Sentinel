@@ -4,8 +4,11 @@
 package dev.roxandi.sentinel.paper
 
 import dev.roxandi.sentinel.api.ChannelId
+import dev.roxandi.sentinel.core.log.Log
+import dev.roxandi.sentinel.core.log.warnOnFailure
 import dev.roxandi.sentinel.api.channel.LinkResult
 import dev.roxandi.sentinel.api.channel.LinkingFlow
+import dev.roxandi.sentinel.core.CodeResult
 import dev.roxandi.sentinel.core.ResendResult
 import dev.roxandi.sentinel.core.model.PlayerId
 import dev.roxandi.sentinel.core.net.Networks
@@ -37,9 +40,30 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
             runCatching {
                 val requested = arg?.let { runCatching { ChannelId(it.lowercase()) }.getOrNull() }
                     ?.takeIf { it in plugin.config().channels.order }
-                if (arg == null || requested != null) {
+                if (!plugin.core.canManageLinks(PlayerId(player.uniqueId))) {
+                    plugin.send(sender, "waiting.command-blocked")
+                } else if (requested != null && plugin.core.channels.get(requested)?.linking is LinkingFlow.InGameSetup) {
+                    val result = plugin.core.setupChannel(PlayerId(player.uniqueId), player.name, "Minecraft", requested) {
+                        player.sendMessage(it)
+                    }
+                    when (result) {
+                        is LinkResult.Linked -> {
+                            plugin.send(
+                                sender,
+                                "link.success",
+                                mapOf("channel" to plugin.channelName(requested), "name" to player.name),
+                            )
+                            result.recoveryCodes.forEach { plugin.send(sender, "recovery.code-line", mapOf("code" to it)) }
+                        }
+
+                        is LinkResult.AlreadyLinked ->
+                            plugin.send(sender, "link.already-linked", mapOf("channel" to plugin.channelName(requested)))
+
+                        else -> plugin.send(sender, "link.setup-failed")
+                    }
+                } else if (arg == null || requested != null) {
                     val channel = requested ?: plugin.defaultChannel()
-                    val code = plugin.core.linkCodeFromGame(PlayerId(player.uniqueId), channel)
+                    val code = plugin.core.linkCodeFromGame(PlayerId(player.uniqueId), channel) ?: return@runCatching
                     plugin.send(
                         sender,
                         "link.code",
@@ -78,7 +102,8 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
                         )
                     }
                 }
-            }.onFailure { plugin.send(sender, "command.internal-error") }
+            }.warnOnFailure { "Command of ${sender.name} failed" }
+                .onFailure { plugin.send(sender, "command.internal-error") }
         }
     }
 
@@ -106,6 +131,33 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
 
                             plugin.core.useRecoveryCode(id, code) -> plugin.send(sender, "recovery.used")
                             else -> plugin.send(sender, "recovery.invalid")
+                        }
+                    }
+
+                    "code" -> {
+                        val code = args.getOrNull(1)
+                        if (code == null) {
+                            plugin.send(sender, "command.invalid-usage", mapOf("usage" to plugin.plain(sender, "command.usage.code")))
+                        } else {
+                            when (plugin.core.submitCode(PlayerId(player.uniqueId), code)) {
+                                CodeResult.ACCEPTED -> plugin.send(sender, "waiting.code-accepted")
+                                CodeResult.INVALID -> plugin.send(sender, "waiting.code-invalid")
+                                CodeResult.RATE_LIMITED -> plugin.send(sender, "waiting.code-limited")
+                                CodeResult.NO_CHALLENGE -> plugin.send(sender, "auth.timeout")
+                                CodeResult.SETUP -> Unit
+                            }
+                        }
+                    }
+
+                    "unlink" -> {
+                        val channel = args.getOrNull(1)?.let { runCatching { ChannelId(it.lowercase()) }.getOrNull() }
+                        when {
+                            channel == null -> plugin.send(sender, "command.invalid-usage", mapOf("usage" to plugin.plain(sender, "command.usage.unlink")))
+                            !plugin.core.canManageLinks(PlayerId(player.uniqueId)) -> plugin.send(sender, "waiting.command-blocked")
+                            plugin.core.unlink(PlayerId(player.uniqueId), channel) ->
+                                plugin.send(sender, "link.unlinked", mapOf("channel" to plugin.channelName(channel)))
+
+                            else -> plugin.send(sender, "link.unknown-channel", mapOf("channel" to channel.value))
                         }
                     }
 
@@ -137,7 +189,8 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
 
                     else -> plugin.send(sender, "command.unknown-subcommand", mapOf("input" to args[0]))
                 }
-            }.onFailure { plugin.send(sender, "command.internal-error") }
+            }.warnOnFailure { "Command of ${sender.name} failed" }
+                .onFailure { plugin.send(sender, "command.internal-error") }
         }
     }
 
@@ -196,6 +249,11 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
                         plugin.send(sender, "command.reload.problem", mapOf("path" to it.path, "problem" to it.message))
                     }
                 }
+            }
+
+            "debug" -> {
+                Log.debugEnabled = args.getOrNull(1)?.let { it.equals("on", true) } ?: !Log.debugEnabled
+                plugin.send(sender, if (Log.debugEnabled) "admin.debug-on" else "admin.debug-off")
             }
 
             "status" -> plugin.send(
@@ -329,14 +387,14 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
         args: Array<String>,
     ): List<String> = when (command.name.lowercase()) {
         "sentinel" -> if (args.size == 1) {
-            listOf("reload", "status", "revoke", "info", "ban", "unban", "bans", "audit", "freeze", "unfreeze", "stolen")
+            listOf("reload", "debug", "status", "revoke", "info", "ban", "unban", "bans", "audit", "freeze", "unfreeze", "stolen")
                 .filter { it.startsWith(args[0].lowercase()) }
         } else {
             emptyList()
         }
 
         "link" -> plugin.config().channels.order.map { it.value }.filter { it.startsWith(args.getOrElse(0) { "" }.lowercase()) }
-        "2fa" -> if (args.size == 1) listOf("logout-all", "recover", "resend", "lang", "history") else emptyList()
+        "2fa" -> if (args.size == 1) listOf("logout-all", "recover", "resend", "lang", "history", "code", "unlink") else emptyList()
         else -> emptyList()
     }
 }

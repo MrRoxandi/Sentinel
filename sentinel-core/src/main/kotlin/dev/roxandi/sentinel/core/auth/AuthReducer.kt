@@ -99,7 +99,7 @@ class AuthReducer(
             is CheckVerdict.Frozen -> Transition(
                 AuthState.Closed(CloseReason.FROZEN, conn.connectionId),
                 listOf(
-                    Effect.Kick(conn, "auth.frozen", verdict.reason?.let { mapOf("reason" to it) } ?: emptyMap()),
+                    Effect.Kick(conn, "auth.frozen", mapOf("reason" to (verdict.reason ?: "-"))),
                     Effect.Audit("login.frozen", mapOf("address" to Networks.masked(conn.address))),
                 ),
             )

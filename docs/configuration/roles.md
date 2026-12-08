@@ -1,6 +1,6 @@
 # Roles and groups
 
-Reference for `roles.yml`. The `group`, `permission` and `placeholder` conditions are
+Reference for `roles.yml`. Role sync runs on **Velocity only**; Paper ignores this file. The `group`, `permission` and `placeholder` conditions are
 evaluated through the LuckPerms and MiniPlaceholders bridges on Velocity; PlaceholderAPI on
 Paper is not supported.
 

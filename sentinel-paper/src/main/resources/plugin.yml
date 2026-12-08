@@ -12,9 +12,16 @@ commands:
     permission: sentinel.link
   "2fa":
     description: Two-factor status and recovery
-    usage: /2fa [logout-all|recover|resend|lang]
+    usage: /2fa [code|unlink|logout-all|recover|resend|lang|history]
     permission: sentinel.status
   sentinel:
     description: Sentinel administration
-    usage: /sentinel <reload|status|revoke|info|ban|unban|bans|audit>
+    usage: /sentinel <reload|debug|status|revoke|info|ban|unban|bans|audit>
     permission: sentinel.admin
+permissions:
+  sentinel.link:
+    default: true
+  sentinel.status:
+    default: true
+  sentinel.admin:
+    default: op

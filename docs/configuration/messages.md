@@ -20,7 +20,7 @@ Files in `plugins/sentinel/lang/` are merged over the bundled files, key by key:
 4. your `lang/<locale>.yml` overrides.
 
 A partial translation is valid: a missing key falls back to English, then to the key name.
-The locale is chosen from the account locale (`/sentinel lang` later), then the Minecraft
+The locale is chosen from the account locale (`/2fa lang`), then the Minecraft
 client locale, then `localization.default-locale` from `config.yml`. Channel messages use
 the language of the user (Telegram `language_code`, or the default).
 
@@ -63,7 +63,7 @@ Available placeholders: `<prefix>`, `<player>`, `<channel>`, `<channels>`, `<cod
 | `command.invalid-usage` | Wrong arguments. Placeholder `<usage>`. |
 | `command.player-not-found` | The name is not in the database. Placeholder `<player>`. |
 | `command.internal-error` | An unexpected exception; the details go to the log. |
-| `command.lang.set`, `command.lang.unknown` | `/sentinel lang` result. `<locale>`. |
+| `command.lang.set`, `command.lang.unknown` | `/2fa lang` result. `<locale>`. |
 | `command.usage.*` | The `<usage>` strings: `recover`, `resend`, `admin`, `revoke`, `info`, `ban`, `unban`, `network`. |
 | `command.reload.*` | Reload result, the list of applied fields and the list of problems. |
 
@@ -94,6 +94,8 @@ frozen account, with `<reason>`. `auth.link-required`,
 are the kick reasons. `waiting.title`, `waiting.subtitle`, `waiting.actionbar`,
 `waiting.bossbar`, `waiting.resend`, `waiting.resend-cooldown`,
 `waiting.dialog-title`, `waiting.dialog-body` are the waiting screen and `/2fa resend`.
+`waiting.dialog-*` also label the Paper dialog; `waiting.code-*`, `link.setup-*` cover code
+channels, and `discord.command.*-context` / `*-modal` name the Discord menus and forms.
 `auth.link-required` is also the default deny message for `access.server.*` rules.
 
 ### `prompt.*`

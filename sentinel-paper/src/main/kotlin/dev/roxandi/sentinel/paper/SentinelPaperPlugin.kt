@@ -4,6 +4,9 @@
 package dev.roxandi.sentinel.paper
 
 import dev.roxandi.sentinel.api.ChannelId
+import dev.roxandi.sentinel.core.log.Log
+import dev.roxandi.sentinel.core.log.warnOnFailure
+import dev.roxandi.sentinel.core.log.Startup
 import dev.roxandi.sentinel.core.SentinelCore
 import dev.roxandi.sentinel.core.addon.AddonManager
 import dev.roxandi.sentinel.core.cluster.ClusterCoordinator
@@ -52,9 +55,8 @@ import org.bukkit.entity.Player
 import org.bukkit.plugin.java.JavaPlugin
 
 /**
- * Standalone Paper server. The player joins normally and is frozen in a sky hold until the
- * card is approved; this is the fallback in-world mode from the design, not the Paper
- * configuration-phase dialog (that arrives with the dialog API adapter).
+ * Standalone Paper server. A challenged player waits in a configuration-phase dialog
+ * ([PaperDialogGate]); where that is not possible they join and are frozen in a sky hold.
  */
 class SentinelPaperPlugin : JavaPlugin() {
 
@@ -90,10 +92,17 @@ class SentinelPaperPlugin : JavaPlugin() {
 
     fun config(): SentinelConfig = configRef.get()
 
+    /** Checked here so [PaperDialogGate] is never loaded on a server without dialogs (< 1.21.7). */
+    private fun dialogsSupported(): Boolean = runCatching {
+        Class.forName("io.papermc.paper.dialog.Dialog")
+        Class.forName("io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent")
+    }.isSuccess
+
     override fun onEnable() {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         configLoader = ConfigLoader(dataFolder.toPath())
         configLoader.installDefaults()
+        Startup.banner(pluginMeta.version, "${server.name} ${server.minecraftVersion}")
         val loaded = configLoader.load()
         if (!loaded.ok) {
             logger.severe("Sentinel configuration is invalid; the plugin is disabled:")
@@ -102,11 +111,12 @@ class SentinelPaperPlugin : JavaPlugin() {
         }
         configRef.set(loaded.config!!)
         val cfg = config()
+        Log.debugEnabled = cfg.debug
 
         val store = try {
             SentinelDatabase.open(cfg.storage, dataFolder.toPath()).also { Migrator(it).migrate() }
         } catch (e: Exception) {
-            logger.severe("Cannot open the Sentinel database; the plugin is disabled: ${e.message}")
+            Log.error("Cannot open the Sentinel database; the plugin is disabled", e)
             return
         }
         database = store
@@ -132,6 +142,8 @@ class SentinelPaperPlugin : JavaPlugin() {
             cfg.authentication.requiredFor.permissions.any { online.hasPermission(it) }
         }
         val messengers = MessengersConfigLoader(dataFolder.toPath()).load()
+        Startup.report(cfg, messengers, velocity = false)
+        if (cfg.cluster.enabled) logger.warning("cluster.enabled has no effect on Paper")
         val discord = if (messengers.discord.enabled) DiscordChannel(messengers.discord, messages) else null
         val discordAccess = DiscordAccess { player, guild, role ->
             val link = links.forPlayer(player).firstOrNull { it.channel == ChannelId.DISCORD }
@@ -156,6 +168,8 @@ class SentinelPaperPlugin : JavaPlugin() {
             clock = Clock.systemUTC(),
             discordAccess = discordAccess,
             approvals = approvals,
+            channelStorage = channelData,
+            geo = geo,
             fourEyesCheck = { player ->
                 val groups = config().authentication.fourEyes.groups
                 val online = server.getPlayer(player.value)
@@ -172,7 +186,11 @@ class SentinelPaperPlugin : JavaPlugin() {
             core.registerIntegration(it)
             logger.info("Using AuthMe API")
         }
-        server.pluginManager.registerEvents(PaperGateListener(this), this)
+        val gate = PaperGateListener(this)
+        server.pluginManager.registerEvents(gate, this)
+        if (dialogsSupported()) server.pluginManager.registerEvents(PaperDialogGate(this, gate), this)
+        addonManager = AddonManager(dataFolder.toPath(), core)
+        addonManager.loadAll().problems.forEach { logger.severe("Addon: $it") }
         val commands = PaperCommands(this)
         listOf("link", "2fa", "sentinel").forEach { name ->
             getCommand(name)?.let { command ->
@@ -207,7 +225,7 @@ class SentinelPaperPlugin : JavaPlugin() {
         scope.launch {
             while (scope.isActive) {
                 kotlinx.coroutines.delay(6 * 60 * 60 * 1000L)
-                runCatching { core.pruneAudit() }
+                runCatching { core.pruneAudit() }.warnOnFailure { "Audit pruning failed" }
             }
         }
         logger.info("Sentinel enabled on Paper")
@@ -217,6 +235,7 @@ class SentinelPaperPlugin : JavaPlugin() {
         if (started) {
             runBlocking { runCatching { core.close() } }
         }
+        if (::addonManager.isInitialized) runCatching { addonManager.close() }
         runCatching { metricsServer?.close() }
         database?.close()
         runCatching { geoProvider?.close() }
@@ -234,6 +253,8 @@ class SentinelPaperPlugin : JavaPlugin() {
         val result = withContext(Dispatchers.IO) { configLoader.load() }
         if (!result.ok) return result.problems
         configRef.set(result.config!!)
+        Log.debugEnabled = result.config!!.debug
+        Log.info("Configuration reloaded")
         return null
     }
 

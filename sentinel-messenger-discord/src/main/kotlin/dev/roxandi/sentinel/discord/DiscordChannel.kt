@@ -9,6 +9,7 @@ import dev.roxandi.sentinel.api.ChallengeId
 import dev.roxandi.sentinel.api.Decision
 import dev.roxandi.sentinel.api.DeliveryRef
 import dev.roxandi.sentinel.api.LoginPrompt
+import dev.roxandi.sentinel.api.PlayerRef
 import dev.roxandi.sentinel.api.channel.SecondApprovalPrompt
 import dev.roxandi.sentinel.api.PromptOutcome
 import dev.roxandi.sentinel.api.channel.AuthChannel
@@ -34,7 +35,17 @@ import kotlinx.coroutines.withContext
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.JDA
 import net.dv8tion.jda.api.JDABuilder
+import net.dv8tion.jda.api.components.label.Label
+import net.dv8tion.jda.api.components.textinput.TextInput
+import net.dv8tion.jda.api.components.textinput.TextInputStyle
 import net.dv8tion.jda.api.entities.Activity
+import net.dv8tion.jda.api.entities.Guild
+import net.dv8tion.jda.api.entities.Member
+import net.dv8tion.jda.api.events.interaction.ModalInteractionEvent
+import net.dv8tion.jda.api.events.interaction.command.UserContextInteractionEvent
+import net.dv8tion.jda.api.interactions.InteractionContextType
+import net.dv8tion.jda.api.interactions.callbacks.IReplyCallback
+import net.dv8tion.jda.api.modals.Modal
 import net.dv8tion.jda.api.entities.Message
 import net.dv8tion.jda.api.entities.MessageEmbed
 import net.dv8tion.jda.api.entities.User
@@ -241,6 +252,17 @@ class DiscordChannel(
         val decision = decisionOf(parts[1])
         val challengeId = runCatching { ChallengeId(java.util.UUID.fromString(parts[2])) }.getOrNull()
         val ctx = context
+        if ((parts[1] == "ya" || parts[1] == "yn") && challengeId != null && ctx != null) {
+            // Second-admin card: only an admin, and only the card in the service channel.
+            if (event.channel.id != settings.serviceChannel || !isAdmin(event.member)) {
+                event.reply(messages.plain(null, "command.no-permission")).setEphemeral(true).queue()
+                return
+            }
+            event.deferEdit().queue()
+            val second = if (parts[1] == "ya") Decision.APPROVE else Decision.DENY
+            ctx.submitSecondDecision(challengeId, ChannelAccount(kind, event.user.id), second)
+            return
+        }
         if (decision == null || challengeId == null || ctx == null) {
             event.reply(messages.plain(null, "prompt.invalid")).setEphemeral(true).queue()
             return
@@ -262,7 +284,7 @@ class DiscordChannel(
     }
 
     private suspend fun handle(event: SlashCommandInteractionEvent, ctx: ChannelContext) {
-        if (event.name in GUILD_ONLY_COMMANDS && !guildAllowed(event)) {
+        if (event.name in GUILD_ONLY_COMMANDS && !guildAllowed(event.guild)) {
             event.reply(messages.plain(null, "command.guild-not-allowed")).setEphemeral(true).queue()
             return
         }
@@ -281,30 +303,32 @@ class DiscordChannel(
         }
     }
 
+    private suspend fun completeLink(event: IReplyCallback, ctx: ChannelContext, code: String) {
+        val result = ctx.completeLink(code, ChannelAccount(kind, event.user.id), event.user.name)
+        val channel = mapOf("channel" to messages.plain(null, "channel.discord"))
+        val text = when (result) {
+            is LinkResult.Linked -> buildString {
+                append(messages.plain(null, "link.success", channel + ("name" to event.user.name)))
+                if (result.recoveryCodes.isNotEmpty()) {
+                    append('\n')
+                    append(messages.plain(null, "recovery.issued"))
+                    result.recoveryCodes.forEach { append("\n`$it`") }
+                }
+            }
+
+            LinkResult.InvalidCode -> messages.plain(null, "link.invalid-code")
+            LinkResult.Busy -> messages.plain(null, "link.busy")
+            LinkResult.LimitReached -> messages.plain(null, "link.channel-occupied", channel)
+            is LinkResult.AlreadyLinked -> messages.plain(null, "link.already-linked", channel)
+        }
+        event.reply(text).setEphemeral(true).queue()
+        if (result is LinkResult.Linked) linkedRoles.refresh(ctx, event.user.id)
+    }
+
     private suspend fun handleLink(event: SlashCommandInteractionEvent, ctx: ChannelContext) {
         val from = ChannelAccount(kind, event.user.id)
         val code = event.getOption("code")?.asString
-        if (code != null) {
-            val result = ctx.completeLink(code, from, event.user.name)
-            val text = when (result) {
-                is LinkResult.Linked -> buildString {
-                    append(messages.plain(null, "link.success", mapOf("channel" to messages.plain(null, "channel.discord"), "name" to event.user.name)))
-                    if (result.recoveryCodes.isNotEmpty()) {
-                        append('\n')
-                        append(messages.plain(null, "recovery.issued"))
-                        result.recoveryCodes.forEach { append("\n`$it`") }
-                    }
-                }
-
-                LinkResult.InvalidCode -> messages.plain(null, "link.invalid-code")
-                LinkResult.Busy -> messages.plain(null, "link.busy")
-                LinkResult.LimitReached -> messages.plain(null, "link.channel-occupied", mapOf("channel" to messages.plain(null, "channel.discord")))
-                is LinkResult.AlreadyLinked -> messages.plain(null, "link.already-linked", mapOf("channel" to messages.plain(null, "channel.discord")))
-            }
-            event.reply(text).setEphemeral(true).queue()
-            if (result is LinkResult.Linked) linkedRoles.refresh(ctx, event.user.id)
-            return
-        }
+        if (code != null) return completeLink(event, ctx, code)
 
         val minecraft = event.getOption("minecraft")?.asString
         if (minecraft != null) {
@@ -322,8 +346,89 @@ class DiscordChannel(
             return
         }
 
-        event.reply(messages.plain(null, "link.discord-usage")).setEphemeral(true).queue()
+        event.replyModal(modal(MODAL_LINK, "link", "code", "code-modal")).queue()
     }
+
+    /** A one-field form; titles and labels reuse the command descriptions. */
+    private fun modal(id: String, titleKey: String, field: String, labelKey: String): Modal =
+        Modal.create(id, messages.plain(null, "discord.command.$titleKey").take(Modal.MAX_TITLE_LENGTH))
+            .addComponents(
+                Label.of(
+                    messages.plain(null, "discord.command.$labelKey").take(Label.LABEL_MAX_LENGTH),
+                    TextInput.create(field, TextInputStyle.SHORT).setMaxLength(100).build(),
+                ),
+            )
+            .build()
+
+    override fun onModalInteraction(event: ModalInteractionEvent) {
+        val ctx = context ?: return
+        ctx.scope.launch {
+            runCatching {
+                // The guild and role checks run again: a modal can be submitted long after it was opened.
+                val id = event.modalId
+                when {
+                    !guildAllowed(event.guild) ->
+                        event.reply(messages.plain(null, "command.guild-not-allowed")).setEphemeral(true).queue()
+
+                    id == MODAL_LINK -> completeLink(event, ctx, event.getValue("code")?.asString.orEmpty().trim())
+                    id.startsWith(MODAL_FREEZE) -> freezeTarget(
+                        event,
+                        ctx,
+                        id.removePrefix(MODAL_FREEZE),
+                        event.getValue("reason")?.asString?.trim().orEmpty(),
+                    )
+                }
+            }.onFailure { event.reply(messages.plain(null, "command.internal-error")).setEphemeral(true).queue() }
+        }
+    }
+
+    override fun onUserContextInteraction(event: UserContextInteractionEvent) {
+        val ctx = context ?: return
+        ctx.scope.launch {
+            runCatching {
+                when {
+                    !guildAllowed(event.guild) ->
+                        event.reply(messages.plain(null, "command.guild-not-allowed")).setEphemeral(true).queue()
+
+                    !isAdmin(event.member) ->
+                        event.reply(messages.plain(null, "command.no-permission")).setEphemeral(true).queue()
+
+                    event.name == contextName("freeze-context") ->
+                        event.replyModal(modal(MODAL_FREEZE + event.target.id, "freeze", "reason", "reason-modal")).queue()
+
+                    event.name == contextName("status-context") -> {
+                        val players = ctx.accountsFor(ChannelAccount(kind, event.target.id))
+                        val text = if (players.isEmpty()) {
+                            messages.plain(null, "status.not-linked")
+                        } else {
+                            players.map { statusOf(ctx, it) }.joinToString("\n")
+                        }
+                        event.reply(text).setEphemeral(true).queue()
+                    }
+                }
+            }.onFailure { event.reply(messages.plain(null, "command.internal-error")).setEphemeral(true).queue() }
+        }
+    }
+
+    private suspend fun freezeTarget(event: ModalInteractionEvent, ctx: ChannelContext, userId: String, reason: String) {
+        if (!isAdmin(event.member)) {
+            event.reply(messages.plain(null, "command.no-permission")).setEphemeral(true).queue()
+            return
+        }
+        val players = ctx.accountsFor(ChannelAccount(kind, userId))
+        players.forEach { ctx.setFrozen(it, true, reason.ifBlank { null }, "discord:${event.user.id}") }
+        val text = if (players.isEmpty()) {
+            messages.plain(null, "status.not-linked")
+        } else {
+            players.joinToString("\n") { messages.plain(null, "admin.freeze-done", mapOf("player" to it.name)) }
+        }
+        event.reply(text).setEphemeral(true).queue()
+        linkedRoles.refresh(ctx, userId)
+    }
+
+    private suspend fun statusOf(ctx: ChannelContext, player: PlayerRef): String =
+        messages.plain(null, "status.header", mapOf("player" to player.name)) + "\n" +
+            messages.plain(null, "status.sessions", mapOf("count" to ctx.sessions(player).size.toString()))
 
     private suspend fun handleSessions(event: SlashCommandInteractionEvent, ctx: ChannelContext) {
         val players = ctx.accountsFor(ChannelAccount(kind, event.user.id))
@@ -453,7 +558,7 @@ class DiscordChannel(
     }
 
     private suspend fun handleAdminLookup(event: SlashCommandInteractionEvent, ctx: ChannelContext) {
-        if (!isAdmin(event)) {
+        if (!isAdmin(event.member)) {
             event.reply(messages.plain(null, "command.no-permission")).setEphemeral(true).queue()
             return
         }
@@ -468,23 +573,19 @@ class DiscordChannel(
                 .setEphemeral(true).queue()
             return
         }
-        val sessions = ctx.sessions(player).size
-        event.reply(
-            messages.plain(
-                null,
-                "status.header",
-                mapOf("player" to player.name),
-            ) + "\n" + messages.plain(null, "status.sessions", mapOf("count" to sessions.toString())),
-        ).setEphemeral(true).queue()
+        event.reply(statusOf(ctx, player)).setEphemeral(true).queue()
     }
 
-    private fun guildAllowed(event: SlashCommandInteractionEvent): Boolean {
+    private fun guildAllowed(guild: Guild?): Boolean {
         val allowed = settings.allowedGuilds.ifEmpty { settings.guilds.toSet() }
-        return allowed.isEmpty() || event.guild?.id in allowed
+        return allowed.isEmpty() || guild?.id in allowed
     }
 
-    private fun isAdmin(event: SlashCommandInteractionEvent): Boolean =
-        event.member?.roles?.any { it.id in settings.adminRoles } == true
+    private fun isAdmin(member: Member?): Boolean =
+        member?.roles?.any { it.id in settings.adminRoles } == true
+
+    private fun contextName(key: String): String =
+        messages.plain(null, "discord.command.$key").take(32)
 
     private fun registerCommands(instance: JDA) {
         fun text(key: String) = messages.plain(null, "discord.command.$key")
@@ -504,6 +605,8 @@ class DiscordChannel(
             Commands.slash("unfreeze", text("unfreeze")),
             Commands.slash("sentinel", text("sentinel"))
                 .addOption(OptionType.STRING, "player", text("player-option"), true),
+            Commands.user(contextName("status-context")).setContexts(InteractionContextType.GUILD),
+            Commands.user(contextName("freeze-context")).setContexts(InteractionContextType.GUILD),
         )
         val failure = java.util.function.Consumer<Throwable> { error ->
             logger.error("Cannot register Discord commands; check the applications.commands scope", error)
@@ -625,6 +728,8 @@ class DiscordChannel(
 
     private companion object {
         const val COMPONENT_PREFIX = "sn"
+        const val MODAL_LINK = "sn:link"
+        const val MODAL_FREEZE = "sn:freeze:"
         val GUILD_ONLY_COMMANDS = setOf("link", "unlink", "recovery", "notifications", "sentinel")
         val COLOR_WAITING: Color = Color(0x3DDC84)
         val COLOR_DONE: Color = Color(0x555555)

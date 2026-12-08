@@ -1,7 +1,7 @@
 # Working on Sentinel
 
 Sentinel is a Kotlin rewrite of a Minecraft second-factor plugin. The public description
-lives in [docs/design.md](docs/design.md); keep it in sync when the architecture changes.
+lives in [docs/development/design.md](docs/development/design.md); keep it in sync when the architecture changes.
 
 ## Language
 
@@ -13,6 +13,7 @@ lives in [docs/design.md](docs/design.md); keep it in sync when the architecture
 ## Layout
 
 - `sentinel-api` — public types shared with addons and other plugins.
+- `sentinel-api-testkit` — fakes for addon tests; `sentinel-addon-totp` — the TOTP addon jar.
 - `sentinel-core` — state machine, policies, sessions, config, localization, resources.
 - `sentinel-storage` — Exposed tables, migrations, pool.
 - `sentinel-messenger-*` — one module per messenger.
@@ -42,7 +43,7 @@ JDK 21 is required; the toolchain is configured in the module build files.
 - User-visible text never lives in code: add a key to `lang/en.yml`, translate it in
   `lang/ru.yml`, and pass values through a MiniMessage `TagResolver`.
 - New configuration keys go to the matching file in `sentinel-core/src/main/resources` and,
-  when user-visible, to `docs/design.md`.
+  when user-visible, to `docs/configuration/`. The docs index is `docs/README.md`.
 - Times are stored as `BIGINT` epoch milliseconds. Sessions are validated through the
   account epoch, not by deleting rows in a race.
 - Do not commit tokens, `secret.key`, `*.db` files or anything from `run/`.

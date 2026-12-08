@@ -1,7 +1,7 @@
 # Sentinel 2.0 - Discord role and nickname sync
 #
 # Sentinel only removes roles it granted itself (tracked in sentinel_role_grants), so manual
-# roles stay. Full syntax: docs/roles-syntax.md.
+# roles stay. Full syntax: docs/configuration/roles.md.
 #
 # `when` accepts one condition or a map with any/all/not:
 #   linked, 2fa-active, group:<name>, permission:<node>,

@@ -24,7 +24,7 @@ import org.bukkit.event.player.PlayerQuitEvent
 
 class PaperGateListener(private val plugin: SentinelPaperPlugin) : Listener {
 
-    private val connections = ConcurrentHashMap<UUID, ConnectionInfo>()
+    val connections = ConcurrentHashMap<UUID, ConnectionInfo>()
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun onJoin(event: PlayerJoinEvent) {
@@ -74,7 +74,7 @@ class PaperGateListener(private val plugin: SentinelPaperPlugin) : Listener {
         val player = event.player
         if (!plugin.platform.isFrozen(player.uniqueId)) return
         val command = event.message.substringBefore(' ').lowercase()
-        if (command == "/2fa" || command == "/link" || command == "/sentinel") return
+        if (command == "/2fa" || command == "/link") return
         event.isCancelled = true
         plugin.send(player, "waiting.command-blocked")
     }

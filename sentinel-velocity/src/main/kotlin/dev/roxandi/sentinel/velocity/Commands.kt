@@ -4,11 +4,15 @@
 package dev.roxandi.sentinel.velocity
 
 import com.velocitypowered.api.command.CommandSource
+import com.velocitypowered.api.permission.Tristate
+import dev.roxandi.sentinel.core.log.Log
+import dev.roxandi.sentinel.core.log.warnOnFailure
 import com.velocitypowered.api.command.SimpleCommand
 import com.velocitypowered.api.proxy.Player
 import dev.roxandi.sentinel.api.ChannelId
 import dev.roxandi.sentinel.api.channel.LinkResult
 import dev.roxandi.sentinel.api.channel.LinkingFlow
+import dev.roxandi.sentinel.core.CodeResult
 import dev.roxandi.sentinel.core.SentinelCore
 import dev.roxandi.sentinel.core.locale.Messages
 import dev.roxandi.sentinel.core.model.PlayerId
@@ -26,7 +30,8 @@ import kotlinx.coroutines.launch
 
 class LinkCommand(private val plugin: SentinelVelocityPlugin) : SimpleCommand {
     override fun hasPermission(invocation: SimpleCommand.Invocation): Boolean =
-        invocation.source().hasPermission("sentinel.link")
+        // Allowed unless a permission plugin denies it: a held player has to reach these.
+        invocation.source().getPermissionValue("sentinel.link") != Tristate.FALSE
 
     override fun execute(invocation: SimpleCommand.Invocation) {
         val source = invocation.source()
@@ -37,9 +42,30 @@ class LinkCommand(private val plugin: SentinelVelocityPlugin) : SimpleCommand {
                 val requestedChannel = arg
                     ?.let { runCatching { ChannelId(it.lowercase()) }.getOrNull() }
                     ?.takeIf { it in plugin.config().channels.order }
-                if (arg == null || requestedChannel != null) {
+                if (!plugin.core.canManageLinks(PlayerId(player.uniqueId))) {
+                    plugin.send(source, "waiting.command-blocked")
+                } else if (requestedChannel != null && plugin.core.channels.get(requestedChannel)?.linking is LinkingFlow.InGameSetup) {
+                    val result = plugin.core.setupChannel(PlayerId(player.uniqueId), player.username, "Minecraft", requestedChannel) {
+                        player.sendMessage(it)
+                    }
+                    when (result) {
+                        is LinkResult.Linked -> {
+                            plugin.send(
+                                source,
+                                "link.success",
+                                mapOf("channel" to plugin.channelName(requestedChannel), "name" to player.username),
+                            )
+                            result.recoveryCodes.forEach { plugin.send(source, "recovery.code-line", mapOf("code" to it)) }
+                        }
+
+                        is LinkResult.AlreadyLinked ->
+                            plugin.send(source, "link.already-linked", mapOf("channel" to plugin.channelName(requestedChannel)))
+
+                        else -> plugin.send(source, "link.setup-failed")
+                    }
+                } else if (arg == null || requestedChannel != null) {
                     val channel = requestedChannel ?: plugin.defaultChannel()
-                    val code = plugin.core.linkCodeFromGame(PlayerId(player.uniqueId), channel)
+                    val code = plugin.core.linkCodeFromGame(PlayerId(player.uniqueId), channel) ?: return@runCatching
                     plugin.send(
                         source,
                         "link.code",
@@ -73,14 +99,16 @@ class LinkCommand(private val plugin: SentinelVelocityPlugin) : SimpleCommand {
                         )
                     }
                 }
-            }.onFailure { plugin.send(source, "command.internal-error") }
+            }.warnOnFailure { "Command of ${(source as? Player)?.username ?: "console"} failed" }
+                .onFailure { plugin.send(source, "command.internal-error") }
         }
     }
 }
 
 class TwoFactorCommand(private val plugin: SentinelVelocityPlugin) : SimpleCommand {
     override fun hasPermission(invocation: SimpleCommand.Invocation): Boolean =
-        invocation.source().hasPermission("sentinel.status")
+        // Allowed unless a permission plugin denies it: a held player has to reach these.
+        invocation.source().getPermissionValue("sentinel.status") != Tristate.FALSE
 
     override fun execute(invocation: SimpleCommand.Invocation) {
         val source = invocation.source()
@@ -106,6 +134,42 @@ class TwoFactorCommand(private val plugin: SentinelVelocityPlugin) : SimpleComma
                         }
                     }
 
+                    "code" -> {
+                        val code = args.getOrNull(1)
+                        if (code == null) {
+                            plugin.send(source, "command.invalid-usage", mapOf("usage" to plugin.plain(source, "command.usage.code")))
+                        } else {
+                            when (plugin.core.submitCode(PlayerId(player.uniqueId), code)) {
+                                CodeResult.ACCEPTED -> plugin.send(source, "waiting.code-accepted")
+                                CodeResult.INVALID -> plugin.send(source, "waiting.code-invalid")
+                                CodeResult.RATE_LIMITED -> plugin.send(source, "waiting.code-limited")
+                                CodeResult.NO_CHALLENGE -> plugin.send(source, "auth.timeout")
+                                CodeResult.SETUP -> Unit
+                            }
+                        }
+                    }
+
+                    "unlink" -> {
+                        val channel = args.getOrNull(1)?.let { runCatching { ChannelId(it.lowercase()) }.getOrNull() }
+                        when {
+                            channel == null -> plugin.send(source, "command.invalid-usage", mapOf("usage" to plugin.plain(source, "command.usage.unlink")))
+                            !plugin.core.canManageLinks(PlayerId(player.uniqueId)) -> plugin.send(source, "waiting.command-blocked")
+                            plugin.core.unlink(PlayerId(player.uniqueId), channel) ->
+                                plugin.send(source, "link.unlinked", mapOf("channel" to plugin.channelName(channel)))
+
+                            else -> plugin.send(source, "link.unknown-channel", mapOf("channel" to channel.value))
+                        }
+                    }
+
+                    "lang" -> {
+                        val locale = args.getOrNull(1)
+                        if (locale == null) {
+                            plugin.send(source, "command.invalid-usage", mapOf("usage" to plugin.plain(source, "command.usage.lang")))
+                        } else {
+                            plugin.setLocale(player, locale)
+                        }
+                    }
+
                     "history" -> history(source, player)
                     "resend" -> when (val result = plugin.core.resend(PlayerId(player.uniqueId))) {
                         dev.roxandi.sentinel.core.ResendResult.Sent -> plugin.send(source, "waiting.resend")
@@ -120,7 +184,8 @@ class TwoFactorCommand(private val plugin: SentinelVelocityPlugin) : SimpleComma
 
                     else -> plugin.send(source, "command.unknown-subcommand", mapOf("input" to args[0]))
                 }
-            }.onFailure { plugin.send(source, "command.internal-error") }
+            }.warnOnFailure { "Command of ${(source as? Player)?.username ?: "console"} failed" }
+                .onFailure { plugin.send(source, "command.internal-error") }
         }
     }
 
@@ -181,11 +246,20 @@ class AdminCommand(private val plugin: SentinelVelocityPlugin) : SimpleCommand {
         val sub = args.firstOrNull()?.lowercase()
         if (sub == null) return plugin.send(source, "command.invalid-usage", mapOf("usage" to plugin.plain(source, "command.usage.admin")))
         if (!isAllowed(source, sub)) return plugin.send(source, "command.no-permission")
+        // A held admin has only proven the password.
+        if (source is Player && plugin.core.isHeld(PlayerId(source.uniqueId))) {
+            return plugin.send(source, "waiting.command-blocked")
+        }
 
         plugin.scope.launch {
             runCatching {
                 when (sub) {
                     "reload" -> reload(source)
+                    "debug" -> {
+                        Log.debugEnabled = args.getOrNull(1)?.let { it.equals("on", true) } ?: !Log.debugEnabled
+                        plugin.send(source, if (Log.debugEnabled) "admin.debug-on" else "admin.debug-off")
+                    }
+
                     "status" -> status(source)
                     "revoke" -> revoke(source, args.getOrNull(1))
                     "info" -> info(source, args.getOrNull(1))
@@ -200,7 +274,8 @@ class AdminCommand(private val plugin: SentinelVelocityPlugin) : SimpleCommand {
                     "stolen" -> stolen(source, args.getOrNull(1))
                     else -> plugin.send(source, "command.unknown-subcommand", mapOf("input" to sub))
                 }
-            }.onFailure { plugin.send(source, "command.internal-error") }
+            }.warnOnFailure { "Command of ${(source as? Player)?.username ?: "console"} failed" }
+                .onFailure { plugin.send(source, "command.internal-error") }
         }
     }
 

@@ -1,0 +1,64 @@
+# Commands and permissions
+
+## Permissions
+
+| Node | Default | Allows |
+| --- | --- | --- |
+| `sentinel.link` | everyone | `/link`. On Velocity set it to `false` to deny. |
+| `sentinel.status` | everyone | `/2fa`. On Velocity set it to `false` to deny. |
+| `sentinel.admin` | operators (Paper), granted nodes only (Velocity) | `/sentinel`. |
+| `sentinel.require` | nobody | Not a command: the player must use 2FA. |
+
+## Players
+
+| Command | Effect |
+| --- | --- |
+| `/link [channel]` | Get a code to send to the bot, or run the setup of a channel such as `totp`. |
+| `/link <code>` | Enter a code received from the bot. |
+| `/2fa` | Status: links, sessions, recovery codes. |
+| `/2fa code <digits>` | Confirm with an authenticator code. |
+| `/2fa resend` | Send the card again. |
+| `/2fa unlink <channel>` | Remove a link. |
+| `/2fa logout-all` | Revoke every session. |
+| `/2fa recover <code>` | Use a recovery code: resets all sessions. |
+| `/2fa history` | Last 20 logins. |
+| `/2fa lang <locale>` | Choose the message language. |
+
+An account with a link can change links only after the current login is confirmed.
+
+## Administrators
+
+| Command | Effect |
+| --- | --- |
+| `/sentinel reload` | Validate and apply the configuration. |
+| `/sentinel debug [on\|off]` | Toggle the [debug log](logging.md) until the next reload. |
+| `/sentinel status` | Storage, channel states, tracked players. |
+| `/sentinel info <player>` | Links and sessions of a player. |
+| `/sentinel revoke <player>` | Revoke every session. |
+| `/sentinel audit <player>` | Recent audit events. |
+| `/sentinel freeze <player> [reason]` | Block logins. |
+| `/sentinel unfreeze <player>` | Allow logins again. |
+| `/sentinel stolen <player>` | Freeze, revoke and ban the current network. |
+| `/sentinel ban <ip\|cidr> [reason]` | Ban a network. |
+| `/sentinel unban <ip\|cidr>` | Remove a ban. |
+| `/sentinel bans` | List active bans. |
+| `/sentinel roles sync [player]` | Reconcile Discord roles (Velocity). |
+| `/sentinel addons` | List addons (Velocity). |
+
+A player who is still waiting for confirmation cannot run these.
+
+## In the messengers
+
+| Discord | Telegram | VK | Effect |
+| --- | --- | --- | --- |
+| `/link` | `/start <code>`, `/link <code>` | send the code, `/start` | Link an account. |
+| `/sessions` | `/sessions` | `/sessions`, `сессии` | Active sessions. |
+| `/logout-all` | `/logout_all` | `/logout_all`, `выйти везде` | Revoke every session. |
+| `/unlink` | `/unlink` | `/unlink`, `отвязать` | Remove this link. |
+| `/notifications` | `/notifications on\|off` | `уведомления вкл\|выкл` | Login cards on or off. |
+| `/recovery` | `/recovery` | `/recovery`, `коды` | New recovery codes. |
+| `/history` | `/history` | `/history`, `история` | Recent logins. |
+| `/freeze`, `/unfreeze` | `/freeze`, `/unfreeze` | `заморозить`, `разморозить` | Block or unblock your account. |
+| `/linked-roles` | | | Authorize Linked Roles. |
+| `/sentinel <player>` | | | Admin lookup. |
+| User menu: account status, freeze account | | | Admins, on a server member. |

@@ -35,7 +35,7 @@ First release of the Kotlin rewrite.
 - Discord linking and account changes restricted by `messengers.yml` `allowed-guilds`.
 - Rate limits at the gate, per-channel decisions and `/2fa resend` cooldown.
 - Sliding sessions, audit retention and audit sinks for Discord, Telegram and VK.
-- `channels.disabled`, `required-capability`, account locale via `/sentinel lang`.
+- `channels.disabled`, `required-capability`, account locale via `/2fa lang`.
 - Paper standalone: in-world frozen hold, same config/storage/channels as Velocity.
 - Addon loader (`addons/*.jar`), `sentinel_channel_data`, `AuthIntegration` API.
 - Paper command set and self-contained jar for Paper 1.21 through 26.3.
@@ -51,6 +51,17 @@ First release of the Kotlin rewrite.
   Discord service-channel buttons and audit).
 - Account freeze (`sentinel_account_flags`), frozen login verdict, `/sentinel freeze|unfreeze`,
   self-service `/freeze` in Discord/Telegram/VK and `/sentinel stolen` with revoke+ban.
+- Discord user context menus (account status, freeze with a reason) and a code modal for `/link`.
+- TOTP addon, `/2fa code`, `/2fa unlink` and in-game channel setup.
+- `sentinel-api-testkit` for addon unit tests.
+- Paper configuration-phase login dialog (Minecraft 1.21.7+).
+- Console logging of events and failures, a debug mode (`debug`, `/sentinel debug`), a startup
+  banner with warnings about risky settings.
+
+### Security
+
+- Accounts with a linked channel cannot change links before the login passed 2FA, and a held
+  player cannot run `/sentinel` commands.
 
 [Unreleased]: https://github.com/MrRoxandi/Sentinel/compare/v2.0.0...HEAD
 [2.0.0]: https://github.com/MrRoxandi/Sentinel/releases/tag/v2.0.0

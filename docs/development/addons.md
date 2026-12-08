@@ -19,8 +19,8 @@ com.example.MyAddon
 ```
 
 The addon is loaded in its own `URLClassLoader` whose parent is Sentinel's loader. It sees
-`sentinel-api`, Kotlin, coroutines, Adventure and Configurate; everything else it must ship
-and relocate itself.
+`sentinel-api`, Kotlin, coroutines and Adventure; everything else it must ship and relocate
+itself.
 
 ## Entry point
 
@@ -44,7 +44,9 @@ Implement `AuthChannel` from `sentinel-api`:
 - `start(ctx)`: connect, create clients, launch pollers in `ctx.scope`;
 - `stop()`: cancel everything;
 - `deliver/conclude`: login cards;
-- `verifyCode`: code channels (TOTP, e-mail OTP);
+- `verifyCode`: code channels (TOTP, e-mail OTP); the player types `/2fa code <digits>`;
+- `LinkingFlow.InGameSetup`: `/link <id>` runs your setup. `showQr` is shown as a
+  click-to-copy line, and `askCode("")` uses the built-in localized question;
 - `notify/audit`: notifications and audit sinks.
 
 `ChannelContext` gives the addon its own data directory (`addons/<id>/`), shared
@@ -79,10 +81,31 @@ when the addon loads and is available to the core and the platform adapters.
 - Addons load in `onEnable`; a broken jar is reported and skipped.
 - Addon channels start asynchronously and are part of `core.channelStatuses()`.
 - `/sentinel addons` lists id, version and channels on Velocity.
+- Both platforms load addons; the directory is `addons/` inside the plugin data directory.
 - Addon class loaders are closed on shutdown.
+
+## TOTP
+
+`Sentinel-TOTP-<version>.jar` is the built-in example of a code channel (RFC 6238, SHA-1,
+6 digits, 30 seconds). Put it into `addons/`, then `/link totp`, add the key to an authenticator
+app and confirm with `/2fa code`. The secret is stored encrypted with `secret.key`, one step of
+clock drift is accepted and a used code never works again. `/2fa unlink totp` removes it.
+
+## Testing
+
+`sentinel-api-testkit` has `FakeChannelContext` (in-memory storage, recorded decisions),
+`InMemoryChannelStorage`, `FakeSecretBox` and `FakeSetupScope` for in-game setup:
+
+```kotlin
+val ctx = FakeChannelContext(this)
+channel.start(ctx)
+val account = setup(FakeSetupScope { shown -> codeFor(shown.texts.single()) })
+```
+
+Player setup of TOTP is described in [TOTP codes](../features/totp.md). See `TotpChannelTest` for a complete example. Neither artifact is published to a Maven
+repository: include them as a composite build or build them from this repository.
 
 ## Versioning
 
 `sentinel-api` follows semver. `apiVersion` is the major number; binary compatibility is
-checked by the API module. A future `sentinel-api-testkit` will provide a fake
-`ChannelContext` for unit tests.
+checked by the API module.

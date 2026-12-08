@@ -61,7 +61,8 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --title "Sentinel $VERSION" --notes-file notes.md \
             "sentinel-velocity/build/libs/Sentinel-Velocity-$VERSION.jar" \
-            "sentinel-paper/build/libs/Sentinel-Paper-$VERSION.jar"
+            "sentinel-paper/build/libs/Sentinel-Paper-$VERSION.jar" \
+            "sentinel-addon-totp/build/libs/Sentinel-TOTP-$VERSION.jar"
 
       - name: Modrinth (Velocity)
         uses: Kir-Antipov/mc-publish@v3.3

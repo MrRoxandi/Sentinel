@@ -32,6 +32,16 @@ class ConfigLoaderTest {
     }
 
     @Test
+    fun `four-eyes groups are read from the file`() {
+        write("""
+            authentication:
+              four-eyes:
+                groups: [admin]
+        """.trimIndent())
+        assertEquals(setOf("admin"), ConfigLoader(dir).load().config!!.authentication.fourEyes.groups)
+    }
+
+    @Test
     fun `invalid duration is reported with its path`() {
         write("""
             authentication:

@@ -16,6 +16,9 @@ interface PlatformGate {
     suspend fun release(conn: ConnectionInfo)
 
     suspend fun kick(conn: ConnectionInfo, message: Component)
+
+    /** An extra line for a held player, such as how to type a code. */
+    suspend fun tell(conn: ConnectionInfo, message: Component) {}
 }
 
 enum class GateResult {

@@ -4,6 +4,9 @@
 package dev.roxandi.sentinel.velocity
 
 import com.velocitypowered.api.command.CommandSource
+import dev.roxandi.sentinel.core.log.Log
+import dev.roxandi.sentinel.core.log.warnOnFailure
+import dev.roxandi.sentinel.core.log.Startup
 import com.velocitypowered.api.event.Subscribe
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent
@@ -128,6 +131,11 @@ class SentinelVelocityPlugin @Inject constructor(
         configLoader = ConfigLoader(dataDir)
         configLoader.installDefaults()
 
+        Startup.banner(
+            proxy.pluginManager.fromInstance(this).flatMap { it.description.version }.orElse("?"),
+            "${proxy.version.name} ${proxy.version.version}",
+        )
+
         val loaded = configLoader.load()
         if (!loaded.ok) {
             logger.error("Sentinel configuration is invalid; the plugin is disabled:")
@@ -136,6 +144,7 @@ class SentinelVelocityPlugin @Inject constructor(
         }
         configRef.set(loaded.config!!)
         val cfg = config()
+        Log.debugEnabled = cfg.debug
 
         val store = try {
             SentinelDatabase.open(cfg.storage, dataDir).also { Migrator(it).migrate() }
@@ -176,6 +185,7 @@ class SentinelVelocityPlugin @Inject constructor(
                 luckPerms.groups(player).any { it in required.groups }
         }
         val messengers = MessengersConfigLoader(dataDir).load()
+        Startup.report(cfg, messengers, velocity = true)
         val discordChannel = if (messengers.discord.enabled) DiscordChannel(messengers.discord, messages) else null
         val discordAccess = DiscordAccess { player, guild, role ->
             val link = links.forPlayer(player).firstOrNull { it.channel == ChannelId.DISCORD }
@@ -237,6 +247,7 @@ class SentinelVelocityPlugin @Inject constructor(
             discordAccess = discordAccess,
             channelStorage = channelData,
             approvals = approvals,
+            geo = geo,
             fourEyesCheck = { player ->
                 val groups = config().authentication.fourEyes.groups
                 groups.isNotEmpty() && luckPerms.groups(player).any { it in groups }
@@ -277,9 +288,7 @@ class SentinelVelocityPlugin @Inject constructor(
             scope.launch {
                 runCatching { core.start(channels) }
                     .onFailure { logger.error("A channel failed to start", it) }
-                logger.info("Sentinel started: storage={}", cfg.storage.type.name)
-                kotlinx.coroutines.delay(15_000)
-                logger.info("Sentinel channels: {}", core.channelStatuses())
+                logger.info("Sentinel started")
             }
         } else {
             scope.launch {
@@ -289,10 +298,6 @@ class SentinelVelocityPlugin @Inject constructor(
             }
             scope.launch { core.closeStalePrompts() }
             logger.info("Sentinel started in cluster mode: node={}", cfg.cluster.nodeId)
-            scope.launch {
-                kotlinx.coroutines.delay(15_000)
-                logger.info("Cluster leader={} channels={}", coordinator.isLeader.value, core.channelStatuses())
-            }
         }
         scope.launch {
             core.sentinelEvents.collect { event ->
@@ -308,7 +313,7 @@ class SentinelVelocityPlugin @Inject constructor(
         scope.launch {
             while (scope.isActive) {
                 delay(6 * 60 * 60 * 1000L)
-                runCatching { core.pruneAudit() }
+                runCatching { core.pruneAudit() }.warnOnFailure { "Audit pruning failed" }
             }
         }
         scope.launch {
@@ -316,6 +321,7 @@ class SentinelVelocityPlugin @Inject constructor(
                 delay(rolesRef.get().syncInterval.toMillis())
                 accounts.all().forEach { account ->
                     runCatching { roleSync.reconcile(account.player) }
+                        .warnOnFailure { "Role sync failed for ${account.player.value}" }
                 }
             }
         }
@@ -343,6 +349,7 @@ class SentinelVelocityPlugin @Inject constructor(
         if (!result.ok) return result.problems
         if (!roles.ok) return roles.problems
         configRef.set(result.config!!)
+        Log.debugEnabled = result.config!!.debug
         rolesRef.set(roles.config)
         logger.info("Configuration reloaded")
         return null

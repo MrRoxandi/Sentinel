@@ -4,6 +4,8 @@
 package dev.roxandi.sentinel.core.auth
 
 import dev.roxandi.sentinel.core.model.AuthEvent
+import dev.roxandi.sentinel.core.log.Log
+import dev.roxandi.sentinel.core.log.warnOnFailure
 import dev.roxandi.sentinel.core.model.AuthState
 import dev.roxandi.sentinel.core.model.Effect
 import dev.roxandi.sentinel.core.model.PlayerId
@@ -27,6 +29,8 @@ interface EffectRunner {
     suspend fun run(player: PlayerId, effect: Effect): AuthEvent?
 }
 
+private fun Any.name(): String = javaClass.simpleName
+
 /** One player, one state, events processed strictly in order. */
 class PlayerActor(
     val playerId: PlayerId,
@@ -40,11 +44,19 @@ class PlayerActor(
 
     private val job: Job = scope.launch(CoroutineName("sentinel-actor-$playerId")) {
         for (event in inbox) {
-            val transition = reducer.reduce(_state.value, event)
+            val previous = _state.value
+            val transition = reducer.reduce(previous, event)
+            // Class names only: the states and events carry addresses.
+            Log.debug("state") {
+                "player=${playerId.value} ${previous.name()} + ${event.name()} -> ${transition.state.name()} " +
+                    "effects=${transition.effects.map { it.name() }}"
+            }
             _state.value = transition.state
             for (effect in transition.effects) {
                 launch {
-                    val next = runCatching { effects.run(playerId, effect) }.getOrNull()
+                    val next = runCatching { effects.run(playerId, effect) }
+                        .warnOnFailure { "${effect.name()} failed for ${playerId.value}" }
+                        .getOrNull()
                     if (next != null) inbox.trySend(next)
                 }
             }

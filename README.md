@@ -32,6 +32,7 @@ plugin for a single server.
 - Login cards with **allow / allow and trust / deny / ban network** in any linked messenger.
 - Several channels per game account (Discord, Telegram, VK); the first valid decision closes
   the other cards.
+- Authenticator codes through the optional TOTP addon.
 - Sessions bound to a subnet (`/32` for IPv4, `/64` for IPv6 by default), with a longer
   duration for trusted devices.
 - Self-service from the messenger: session list, "log out everywhere", unlinking, recovery
@@ -41,7 +42,10 @@ plugin for a single server.
 - Discord role and nickname sync with reusable `groups`, inheritance, `any`/`all`/`not`
   rules, and a two-way mode where a Discord role grants a LuckPerms group.
 - LuckPerms and MiniPlaceholders bridges on Velocity.
-- Paper standalone in-world gate and the addon loader ([addons](https://github.com/MrRoxandi/Sentinel/blob/main/docs/addons.md)).
+- Paper standalone: a login dialog before the player enters the world (1.21.7+), with an
+  in-world hold on older servers.
+- Discord context menus and modals for admins.
+- Addon loader with a test kit ([addons](https://github.com/MrRoxandi/Sentinel/blob/main/docs/development/addons.md)).
 - Fail-closed by default, with explicit policies for an unreachable database or messenger.
 - Rate limits, sliding sessions, audit retention and audit channels.
 - Account freeze and "stolen account" response (revoke, freeze, ban current network).
@@ -58,6 +62,7 @@ Requires Java 21 and either Velocity 3.4+ or Paper 1.21.x / 26.x (26.x servers n
    [releases page](https://github.com/MrRoxandi/Sentinel/releases):
    `Sentinel-Velocity` for a proxy network, `Sentinel-Paper` for a single server.
 2. Put it into `plugins/` and start the server once to generate the configuration.
+   For TOTP, also put `Sentinel-TOTP` into the `addons/` folder of the plugin directory.
 3. Add the bot tokens to `messengers.yml`. On Velocity, set `authentication.waiting-server`
    in `config.yml` to the backend where players wait for approval.
 4. Restart, then link your account with `/link`.
@@ -89,22 +94,18 @@ localization:
 `lang/ru.yml` is a complete Russian translation and can be used as a template for another
 language: copy it, translate the values, and set `default-locale` to the file name. A
 translation may contain only the keys you changed; anything missing falls back to
-`lang/en.yml`. Players can override the language for themselves with `/sentinel lang`.
+`lang/en.yml`. Players can override the language for themselves with `/2fa lang`.
 
 ## Documentation
 
-- [Design](https://github.com/MrRoxandi/Sentinel/blob/main/docs/design.md) - architecture, login flow, state machine, storage, channels.
-- [Messages](https://github.com/MrRoxandi/Sentinel/blob/main/docs/messages.md) - every language key, placeholders, fallback and translations.
-- [Roles and groups](https://github.com/MrRoxandi/Sentinel/blob/main/docs/roles-syntax.md) - `roles.yml` syntax and semantics.
-- [Addons](https://github.com/MrRoxandi/Sentinel/blob/main/docs/addons.md) - channel and auth-integration jars, ServiceLoader contract.
-- [Cluster](https://github.com/MrRoxandi/Sentinel/blob/main/docs/cluster.md) - leader lease, event queue and fan-out.
-- [Primary auth](https://github.com/MrRoxandi/Sentinel/blob/main/docs/auth-integrations.md) - AuthMe, LimboAuth and addon integrations.
-- [Second admin](https://github.com/MrRoxandi/Sentinel/blob/main/docs/four-eyes.md) - four-eyes groups, service channel and approval store.
-- [Login history](https://github.com/MrRoxandi/Sentinel/blob/main/docs/history.md) - `/history`, masking and the audit read model.
-- [GeoIP risk](https://github.com/MrRoxandi/Sentinel/blob/main/docs/geoip.md) - optional country lookup and `new-country` challenges.
-- [Metrics](https://github.com/MrRoxandi/Sentinel/blob/main/docs/metrics.md) - optional Prometheus endpoint and exported names.
-- [Discord Linked Roles](https://github.com/MrRoxandi/Sentinel/blob/main/docs/linked-roles.md) - published fields, OAuth2 callback and token storage.
-- [Changelog](https://github.com/MrRoxandi/Sentinel/blob/main/CHANGELOG.md) - notable changes per release.
+Start at the [documentation index](https://github.com/MrRoxandi/Sentinel/blob/main/docs/README.md):
+
+- [Installation](https://github.com/MrRoxandi/Sentinel/blob/main/docs/getting-started/installation.md)
+- Configuration: [config.yml](https://github.com/MrRoxandi/Sentinel/blob/main/docs/configuration/config.md), [messengers.yml](https://github.com/MrRoxandi/Sentinel/blob/main/docs/configuration/messengers.md), [roles.yml](https://github.com/MrRoxandi/Sentinel/blob/main/docs/configuration/roles.md), [messages](https://github.com/MrRoxandi/Sentinel/blob/main/docs/configuration/messages.md)
+- [Commands and permissions](https://github.com/MrRoxandi/Sentinel/blob/main/docs/administration/commands.md)
+- [Logging and debug mode](https://github.com/MrRoxandi/Sentinel/blob/main/docs/administration/logging.md)
+- [Design](https://github.com/MrRoxandi/Sentinel/blob/main/docs/development/design.md) and [addons](https://github.com/MrRoxandi/Sentinel/blob/main/docs/development/addons.md)
+- [Changelog](https://github.com/MrRoxandi/Sentinel/blob/main/CHANGELOG.md)
 
 ## License
 

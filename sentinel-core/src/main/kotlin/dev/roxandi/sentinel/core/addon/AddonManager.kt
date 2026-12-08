@@ -4,6 +4,7 @@
 package dev.roxandi.sentinel.core.addon
 
 import dev.roxandi.sentinel.api.addon.API_VERSION
+import dev.roxandi.sentinel.core.log.Log
 import dev.roxandi.sentinel.api.addon.AddonInfo
 import dev.roxandi.sentinel.api.addon.AuthIntegration
 import dev.roxandi.sentinel.api.addon.SentinelAddon
@@ -84,6 +85,7 @@ class AddonManager(
                         integrations.forEach { integration -> core.registerIntegration(integration) }
                         val entry = LoadedAddon(info!!, channels, integrations, loader)
                         loaded += entry
+                        Log.info("Addon ${info.id} ${info.version} loaded")
                         loaders += loader
                     }
                 } catch (e: Exception) {

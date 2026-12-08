@@ -86,7 +86,7 @@ class CoreChannelContext(
     private val notifications: suspend (PlayerRef, ChannelId, Boolean) -> Boolean,
     private val recovery: suspend (PlayerRef) -> List<String>,
     private val history: suspend (PlayerRef, Int) -> List<LoginHistoryEntry>,
-    private val freeze: suspend (PlayerRef, Boolean, String?) -> Boolean,
+    private val freeze: suspend (PlayerRef, Boolean, String?, String?) -> Boolean,
     private val snapshot: suspend (PlayerRef) -> LinkedRoleSnapshot,
 ) : ChannelContext {
     override fun submitDecision(challengeId: ChallengeId, from: ChannelAccount, decision: Decision) =
@@ -112,8 +112,8 @@ class CoreChannelContext(
 
     override suspend fun issueRecoveryCodes(player: PlayerRef): List<String> = recovery(player)
 
-    override suspend fun setFrozen(player: PlayerRef, frozen: Boolean, reason: String?): Boolean =
-        freeze(player, frozen, reason)
+    override suspend fun setFrozen(player: PlayerRef, frozen: Boolean, reason: String?, actor: String?): Boolean =
+        freeze(player, frozen, reason, actor)
 
     override suspend fun history(player: PlayerRef, limit: Int): List<LoginHistoryEntry> =
         history(player, limit)

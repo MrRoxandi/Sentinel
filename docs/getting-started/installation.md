@@ -1,0 +1,41 @@
+# Installation
+
+## Requirements
+
+- Java 21 (Paper 26.x servers need Java 25).
+- Velocity 3.4+ for a network, or Paper 1.21.x / 26.x for a single server.
+- At least one bot (Discord, Telegram or VK), or the TOTP addon.
+
+## Which jar
+
+| Jar | Where |
+| --- | --- |
+| `Sentinel-Velocity` | `plugins/` of the proxy. Install nothing on the backends. |
+| `Sentinel-Paper` | `plugins/` of a server without a proxy. |
+| `Sentinel-TOTP` | Optional, into `plugins/sentinel/addons/` (Velocity) or `plugins/Sentinel/addons/` (Paper). |
+
+## First start
+
+1. Start the server once. Sentinel writes `config.yml`, `messengers.yml`, `roles.yml` and
+   `lang/` into its data directory.
+2. Open [messengers.yml](../configuration/messengers.md), enable the bots you use and give
+   them tokens. Disable the others: the shipped file has Discord and Telegram enabled with
+   placeholder ids.
+3. Velocity: create a small backend where players wait, and set
+   `authentication.waiting-server` in [config.yml](../configuration/config.md) to its name.
+4. Restart. Check the log: Sentinel prints its setup and warns about missing tokens and other
+   risky settings.
+5. Join and run `/link`. Send the shown code to the bot.
+
+## Making 2FA mandatory
+
+Players link voluntarily unless they match `authentication.required-for`: the permission
+`sentinel.require`, or on Velocity one of the listed LuckPerms groups. A player who must use
+2FA and has no link is disconnected with instructions, so link staff accounts **before**
+granting the permission.
+
+## Secrets
+
+Tokens and the database password may be written as `${ENVIRONMENT_VARIABLE}`. Keep
+`secret.key` from the data directory in your backups and out of version control: TOTP and
+Linked Roles secrets cannot be read without it.

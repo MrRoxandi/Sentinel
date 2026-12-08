@@ -19,6 +19,15 @@ discord:
   # Second-admin approval cards are posted here.
   service-channel: "345678901234567890"
   admin-roles: ["345678901234567890"]
+  # Discord role connections, see docs/features/linked-roles.md.
+  linked-roles:
+    enabled: false
+    client-secret: ${SENTINEL_DISCORD_CLIENT_SECRET}
+    redirect-uri: "https://sentinel.example.com/linked-roles"
+    callback:
+      enabled: false
+      bind: 127.0.0.1
+      port: 9200
 
 telegram:
   enabled: true
