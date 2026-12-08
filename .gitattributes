@@ -3,6 +3,7 @@
 *.jar binary
 *.png binary
 *.jpg binary
+*.webp binary
 *.db binary
 
 gradlew text eol=lf

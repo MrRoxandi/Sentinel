@@ -1,10 +1,14 @@
 # Sentinel 2.0 - Discord role and nickname sync
 #
-# A rule maps a fact about the player to a role on a guild. Sentinel only removes
-# roles it granted itself (tracked in sentinel_role_grants), so manual roles stay.
+# Sentinel only removes roles it granted itself (tracked in sentinel_role_grants), so manual
+# roles stay. Full syntax: docs/configuration/roles.md.
+#
+# `when` accepts one condition or a map with any/all/not:
+#   linked, 2fa-active, group:<name>, permission:<node>,
+#   recent-login:<duration>, placeholder:<expression>
+# `give`/`take` accept a role map, a group name or a list of both.
 
 sync-interval: 6h
-# game-to-discord | both
 direction: game-to-discord
 
 nickname:
@@ -12,14 +16,56 @@ nickname:
   format: "{minecraft}"
   guilds: ["123456789012345678"]
 
-# Sources: linked, 2fa-active, group:<name>, permission:<node>,
-#          placeholder:<expression>, recent-login:<duration>
+groups:
+  member:
+    roles:
+      - { guild: "123456789012345678", role: "111111111111111111" }
+  vip:
+    inherit: [member]
+    roles:
+      - { guild: "123456789012345678", role: "222222222222222222" }
+  builder:
+    roles:
+      - { guild: "987654321098765432", role: "333333333333333333" }
+
 rules:
   - when: linked
-    give: { guild: "123456789012345678", role: "111111111111111111" }
-  - when: "group:vip"
-    give: { guild: "123456789012345678", role: "222222222222222222" }
-  - when: "permission:server.builder"
-    give: { guild: "987654321098765432", role: "333333333333333333" }
+    give: member
+
+  - when:
+      all:
+        - linked
+        - group:vip
+    give: vip
+
+  - when: permission:server.builder
+    give: builder
+
+  - when: recent-login:30d
+    give: member
+
+  - when:
+      any:
+        - group:staff
+        - permission:sentinel.admin
+    give:
+      - { guild: "123456789012345678", role: "555555555555555555" }
+
+  - when:
+      all:
+        - linked
+        - not: group:staff
+    take:
+      - { guild: "123456789012345678", role: "555555555555555555" }
+
   - when: "placeholder:%statistic_hours_played% >= 100"
     give: { guild: "123456789012345678", role: "444444444444444444" }
+
+# Discord role -> LuckPerms group. Enable direction: both to apply this section.
+# A role Sentinel granted itself is ignored here, so a group from the game side never
+# turns into a permanent group through the round trip.
+#
+# direction: both
+# reverse:
+#   - role: { guild: "123456789012345678", role: "666666666666666666" }
+#     group: approved

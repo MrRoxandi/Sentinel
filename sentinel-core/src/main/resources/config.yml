@@ -4,6 +4,7 @@
 # Environment variables in ${...} form are supported in secrets only.
 
 config-version: 1
+# Verbose log: state transitions, verdicts, deliveries. /sentinel debug toggles it at runtime.
 debug: false
 
 localization:
@@ -13,7 +14,7 @@ localization:
   default-locale: en
 
   # Use the Minecraft client locale for players who have not picked one explicitly.
-  # Players override their own choice with /sentinel lang <locale>.
+  # Players override their own choice with /2fa lang <locale>.
   use-client-locale: true
 
 storage:
@@ -33,6 +34,8 @@ storage:
 
 authentication:
   enabled: true
+  # Velocity: backend where a challenged player waits. Leave empty to refuse instead.
+  waiting-server: limbo
   challenge-timeout: 90s
 
   # Who must have a linked channel. Players outside these sets may link voluntarily.
@@ -45,6 +48,7 @@ authentication:
     no-session: true
     new-network: true
     new-client-brand: false
+    new-country: false
 
   # What happens when a dependency is unreachable.
   #   deny | allow            - storage
@@ -53,6 +57,11 @@ authentication:
   failure-policy:
     storage: deny
     messengers: session-only
+
+  # Logins of these groups also need a second admin (messengers.yml: service-channel,
+  # admin-roles). Velocity reads LuckPerms groups, Paper the group.<name> permission.
+  four-eyes:
+    groups: []
 
 sessions:
   duration: 7d
@@ -75,6 +84,9 @@ security:
     default-duration: 30d
     ipv6-prefix: 64
   mask-address-in-prompts: true
+  # GeoLite2-Country.mmdb in the data directory; empty disables country risk checks.
+  geoip:
+    database: GeoLite2-Country.mmdb
   rate-limits:
     per-player: { requests: 3, period: 60s }
     per-network: { requests: 5, period: 60s }
@@ -83,6 +95,13 @@ security:
 
 audit:
   retention: 90d
+
+# Prometheus endpoint, see docs/features/metrics.md.   (restart)
+metrics:
+  enabled: false
+  bind: 127.0.0.1
+  port: 9100
+  path: /metrics
 
 # Which channels exist and in what order they are offered in /link.
 channels:
@@ -105,3 +124,8 @@ access:
 cluster:
   enabled: false   # (restart)
   node-id: proxy-1
+
+
+
+
+

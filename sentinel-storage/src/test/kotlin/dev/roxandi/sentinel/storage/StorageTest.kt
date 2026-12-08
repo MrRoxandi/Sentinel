@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Roxandi
+
+package dev.roxandi.sentinel.storage
+
+import dev.roxandi.sentinel.api.ChannelAccount
+import dev.roxandi.sentinel.api.ChannelId
+import dev.roxandi.sentinel.api.ChallengeId
+import dev.roxandi.sentinel.core.config.StorageConfig
+import dev.roxandi.sentinel.core.config.StorageType
+import dev.roxandi.sentinel.core.model.PlayerId
+import dev.roxandi.sentinel.core.port.BanRecord
+import dev.roxandi.sentinel.core.port.PendingApproval
+import dev.roxandi.sentinel.core.port.LinkOutcome
+import dev.roxandi.sentinel.core.port.NewAuditEntry
+import dev.roxandi.sentinel.core.port.PromptRecord
+import java.nio.file.Path
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.UUID
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.exposed.v1.core.*
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+
+class StorageTest {
+
+    @TempDir
+    lateinit var dir: Path
+
+    private val clock = object : Clock() {
+        private var now = Instant.parse("2026-12-07T00:00:00Z")
+        override fun getZone() = ZoneOffset.UTC
+        override fun withZone(zone: java.time.ZoneId): Clock = this
+        override fun instant(): Instant = now
+    }
+
+    private fun database(type: StorageType) = SentinelDatabase.open(
+        StorageConfig(type = type, file = "test-${type.name.lowercase()}.db"),
+        dir,
+    )
+
+    private fun flow(type: StorageType) = runBlocking {
+        database(type).use { db ->
+            Migrator(db).migrateSuspend()
+            val accounts = AccountRepository(db, clock)
+            val links = LinkRepository(db, clock)
+            val sessions = SessionRepository(db, clock)
+            val bans = BanRepository(db)
+            val prompts = PromptRepository(db)
+            val audit = AuditRepository(db)
+            val channelData = ChannelDataRepository(db)
+
+            val player = PlayerId(UUID.randomUUID())
+            val account = accounts.ensure(player, "Roxandi")
+            assertEquals(0L, account.epoch)
+            assertEquals("Roxandi", accounts.findByName("roxandi")?.name)
+            accounts.ensure(player, "Renamed")
+            assertEquals("Renamed", accounts.get(player)?.name)
+
+            assertTrue(links.link(player, ChannelId.DISCORD, "42", "Roxandi", 1) is LinkOutcome.Created)
+            assertEquals(LinkOutcome.AlreadyLinked, links.link(player, ChannelId.DISCORD, "42", "Roxandi", 1))
+            val other = PlayerId(UUID.randomUUID())
+            accounts.ensure(other, "Other")
+            assertEquals(LinkOutcome.ChannelOccupied, links.link(other, ChannelId.DISCORD, "42", "Other", 1))
+            assertTrue(links.exists(player, ChannelId.DISCORD))
+            assertFalse(accounts.isFrozen(player))
+            val approvals = ApprovalRepository(db)
+            val approval = PendingApproval(
+                ChallengeId.random(),
+                player,
+                "discord:1",
+                "PENDING",
+                clock.instant(),
+                clock.instant().plusSeconds(60),
+            )
+            approvals.create(approval)
+            assertEquals(1, approvals.pending(clock.instant()).size)
+            approvals.resolve(approval.challengeId, "APPROVED", "discord:2", clock.instant())
+            assertTrue(approvals.pending(clock.instant()).isEmpty())
+            accounts.setFrozen(player, true, "stolen", "admin")
+            assertTrue(accounts.isFrozen(player))
+            accounts.setFrozen(player, false, null, "admin")
+            assertFalse(accounts.isFrozen(player))
+
+            val network = "203.0.113.0/24"
+            val session = sessions.grant(player, 0, network, "vanilla", false, Duration.ofDays(7).toMillis(), 10, "DE")
+            assertNotNull(session)
+            assertEquals("DE", session?.country)
+            assertEquals(session, sessions.findValid(player, network, clock.instant()).let { it })
+
+            assertEquals(1L, accounts.bumpEpoch(player))
+            assertNull(sessions.findValid(player, network, clock.instant()))
+            assertNull(sessions.grant(player, 0, network, null, false, 1000, 10))
+            assertNotNull(sessions.grant(player, 1, network, null, true, 1000, 10))
+
+            repeat(3) { sessions.grant(player, 1, network, null, false, 1000, 2) }
+            assertEquals(2, sessions.listActive(player, clock.instant()).size)
+
+            sessions.revokeAll(player)
+            assertEquals(2L, accounts.get(player)?.epoch)
+            assertNull(sessions.findValid(player, network, clock.instant()))
+
+            val ban = BanRecord(UUID.randomUUID(), "203.0.113.0/24", "test", "admin:Roxandi", clock.instant(), null)
+            bans.add(ban)
+            bans.add(ban.copy(id = UUID.randomUUID(), network = "198.51.100.0/24", expiresAt = clock.instant().minusSeconds(1)))
+            assertEquals(listOf("203.0.113.0/24"), bans.active(clock.instant()).map { it.network })
+            assertTrue(bans.remove("203.0.113.0/24"))
+            assertTrue(bans.active(clock.instant()).isEmpty())
+
+            val challenge = ChallengeId.random()
+            prompts.record(
+                PromptRecord(challenge, ChannelId.DISCORD, "42", "1:2", clock.instant().plusSeconds(60), false),
+            )
+            assertEquals(1, prompts.pending(clock.instant()).size)
+            prompts.close(challenge, clock.instant())
+            assertTrue(prompts.pending(clock.instant()).isEmpty())
+
+            val channelAccount = ChannelAccount(ChannelId.TOTP, player.value.toString())
+            channelData.put(channelAccount, "secret", "s3cret")
+            assertEquals("s3cret", channelData.get(channelAccount, "secret"))
+            assertTrue(channelData.markUsedOnce(channelAccount, "step", "1"))
+            assertFalse(channelData.markUsedOnce(channelAccount, "step", "1"))
+            assertTrue(channelData.markUsedOnce(channelAccount, "step", "2"))
+
+            audit.append(NewAuditEntry(clock.instant(), player, "system", "login.approved", "{}"))
+            assertEquals(1, audit.recent(player, 10).size)
+            assertEquals(1, audit.prune(clock.instant()))
+        }
+    }
+
+    @Test
+    fun `sqlite identity flow`() = flow(StorageType.SQLITE)
+
+    @Test
+    fun `h2 identity flow`() = flow(StorageType.H2)
+
+    @Test
+    fun `cluster leases and events fan out once per node`() = runBlocking {
+        database(StorageType.SQLITE).use { db ->
+            Migrator(db).migrateSuspend()
+            val cluster = ClusterStoreRepository(db)
+            val now = clock.instant()
+            assertTrue(cluster.acquire("leader", "node-a", java.time.Duration.ofSeconds(30), now))
+            assertFalse(cluster.acquire("leader", "node-b", java.time.Duration.ofSeconds(30), now))
+            assertEquals("node-a", cluster.owner("leader", now))
+            assertFalse(cluster.renew("leader", "node-b", java.time.Duration.ofSeconds(30), now))
+
+            val later = now.plusSeconds(31)
+            assertTrue(cluster.acquire("leader", "node-b", java.time.Duration.ofSeconds(30), later))
+            assertFalse(cluster.renew("leader", "node-a", java.time.Duration.ofSeconds(30), later))
+
+            cluster.enqueue("sessions.revoked", "player-1", "node-a", now)
+            assertEquals(1, cluster.poll("node-a", 10, now).size)
+            assertEquals(0, cluster.poll("node-a", 10, now).size)
+            assertEquals(1, cluster.poll("node-b", 10, now).size)
+
+            assertEquals(1, cluster.purge(now.plusSeconds(60)))
+            assertEquals(0, cluster.poll("node-b", 10, now).size)
+        }
+    }
+
+    @Test
+    fun `migrations apply once and are idempotent`() = runBlocking {
+        database(StorageType.SQLITE).use { db ->
+            Migrator(db).migrateSuspend()
+            Migrator(db).migrateSuspend()
+            assertEquals(6L, db.tx { SchemaVersion.selectAll().count() })
+        }
+    }
+
+    @Test
+    fun `a newer schema refuses to start`() = runBlocking {
+        database(StorageType.SQLITE).use { db ->
+            Migrator(db).migrateSuspend()
+            db.tx {
+                SchemaVersion.insert {
+                    it[version] = 99
+                    it[description] = "from the future"
+                    it[appliedAt] = 0
+                }
+            }
+        }
+        database(StorageType.SQLITE).use { db ->
+            val error = kotlin.runCatching { Migrator(db).migrateSuspend() }.exceptionOrNull()
+            assertNotNull(error)
+            assertTrue(error!!.message!!.contains("version 99"))
+        }
+    }
+
+    @Test
+    fun `deleting an account cascades to links and sessions`() = runBlocking {
+        database(StorageType.SQLITE).use { db ->
+            Migrator(db).migrateSuspend()
+            val accounts = AccountRepository(db, clock)
+            val links = LinkRepository(db, clock)
+            val sessions = SessionRepository(db, clock)
+            val player = PlayerId(UUID.randomUUID())
+            accounts.ensure(player, "Gone")
+            links.link(player, ChannelId.DISCORD, "7", "Gone", 1)
+            sessions.grant(player, 0, "203.0.113.0/24", null, false, 60_000, 10)
+
+            db.tx { dev.roxandi.sentinel.storage.Accounts.deleteWhere { dev.roxandi.sentinel.storage.Accounts.player eq player.value } }
+
+            assertFalse(links.exists(player, ChannelId.DISCORD))
+            assertTrue(sessions.listActive(player, clock.instant()).isEmpty())
+        }
+    }
+}
+
+
+
+
+
+
+
+
+

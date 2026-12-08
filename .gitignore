@@ -38,7 +38,3 @@ desktop.ini
 # Local environment
 .env
 .env.*
-
-# Internal working documents and design sources (not part of the published repo)
-/Sentinel.md
-

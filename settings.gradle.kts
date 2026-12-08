@@ -2,6 +2,8 @@ rootProject.name = "Sentinel"
 
 include(
     "sentinel-api",
+    "sentinel-api-testkit",
+    "sentinel-addon-totp",
     "sentinel-core",
     "sentinel-storage",
     "sentinel-messenger-discord",

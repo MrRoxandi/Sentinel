@@ -9,12 +9,37 @@
 
 prefix: "<gradient:#3ddc84:#1abc9c><bold>Sentinel</bold></gradient> <dark_gray>»</dark_gray> "
 
+# Display names of channels; a server may rename them without touching code.
+channel:
+  discord: "Discord"
+  telegram: "Telegram"
+  vk: "VK"
+  totp: "TOTP"
+
 command:
   player-only: "<prefix><red>This command can only be used in game."
   no-permission: "<prefix><red>You don't have permission to use this command."
+  guild-not-allowed: "<prefix><red>Account changes are only allowed from the configured Discord servers."
   unknown-subcommand: "<prefix><red>Unknown subcommand <white><input></white>."
   invalid-usage: "<prefix><red>Usage: <white><usage></white>"
   player-not-found: "<prefix><red>Player <white><player></white> is unknown."
+  internal-error: "<prefix><red>Something went wrong. Check the server log."
+  lang:
+    set: "<prefix><green>Language set to <white><locale></white>."
+    unknown: "<prefix><red>No language file for <white><locale></white>."
+  usage:
+    unlink: "/2fa unlink <channel>"
+    code: "/2fa code <digits>"
+    recover: "/2fa recover <code>"
+    resend: "/2fa resend"
+    admin: "/sentinel <reload|status|revoke|info|ban|unban|bans|roles>"
+    roles: "/sentinel roles sync [player]"
+    revoke: "/sentinel revoke <player>"
+    info: "/sentinel info <player>"
+    ban: "/sentinel ban <ip|cidr> [reason]"
+    unban: "/sentinel unban <ip|cidr>"
+    network: "ip or cidr"
+    lang: "/2fa lang <en|ru>"
   reload:
     done: "<prefix><green>Configuration reloaded. Applied: <white><applied></white>."
     restart-required: "<prefix><yellow>Restart required for: <white><pending></white>."
@@ -22,12 +47,24 @@ command:
     problem: "<prefix> <dark_red>-</dark_red> <white><path></white>: <gray><problem>"
 
 link:
+  setup-uri: "<prefix><aqua><underlined>Click to copy the otpauth link</underlined></aqua><gray>, or type the key below into your authenticator app."
+  setup-code: "<prefix><gray>Enter the current code with <white>/2fa code 123456</white>."
+  setup-failed: "<prefix><red>Setup was cancelled or the code did not match."
   code: "<prefix><gray>Send this code to <white><channel></white> within <white><minutes></white> min: <click:copy_to_clipboard:<code>><aqua><bold><code></bold></aqua></click>"
   open: "<prefix><gray>Open the bot: <click:open_url:'<url>'><aqua><url></aqua></click>"
+  minecraft-code: "<prefix><gray>Code for <white><player></white>, valid for <white><minutes></white> min: <white><code></white><newline><gray>Type it in game: <white>/link <code></white>"
+  minecraft-unknown: "<prefix><red>Player <white><player></white> has never joined this server."
+  telegram-welcome: "Hello! This bot confirms Minecraft logins for your account."
+  telegram-usage: "Send <code>/start <code></code> with the code from the game, or <code>/link <code></code>."
+  telegram-help: "Commands: /sessions - active sessions; /logout_all - revoke every session; /unlink - unlink this account; /notifications on|off - login notifications; /recovery - new recovery codes."
+  vk-usage: "Send the code from the game to this community in a message, or write /start <code>."
+  vk-help: "Commands: сессии - active sessions; выйти везде - revoke every session; отвязать - unlink; уведомления вкл/выкл - notifications; коды - new recovery codes."
   already-linked: "<prefix><red><white><channel></white> is already linked to your account."
   channel-occupied: "<prefix><red>This <white><channel></white> account is already linked to another player."
   busy: "<prefix><yellow>This account is being linked right now. Try again in a moment."
   success: "<prefix><green>Linked <white><channel></white> as <white><name></white>."
+  not-linked: "<prefix><red>Your Discord account is not linked to a Minecraft account. Use /link with the code from the game."
+  discord-usage: "<prefix><gray>Use <white>/link code:<code></white> with a code from the game, or <white>/link minecraft:<name></white> to get a code for the game."
   invalid-code: "<prefix><red>This code is invalid or has expired."
   unlink-requested: "<prefix><gray>Confirm the unlinking in <white><channel></white>."
   unlinked: "<prefix><green>Unlinked <white><channel></white>."
@@ -35,6 +72,8 @@ link:
   unknown-channel: "<prefix><red>Unknown channel <white><channel></white>."
 
 auth:
+  frozen: "<prefix><red>This account is frozen.<newline><gray>Reason: <white><reason></white>"
+  rate-limited: "<prefix><red>Too many login attempts. Wait a minute and reconnect."
   link-required: "<prefix><red>This server requires two-factor authentication. Run <white>/link</white> to connect Discord, Telegram or VK."
   banned: "<prefix><red>Your network is blocked.<newline><gray>Reason: <white><reason></white>"
   denied: "<prefix><red>Login denied."
@@ -45,20 +84,31 @@ auth:
   grant-failed: "<prefix><red>Could not save the session. Please try again."
 
 waiting:
+  code-hint: "<prefix><gray>You can also type <white>/2fa code 123456</white> from your authenticator app."
+  code-accepted: "<prefix><green>Code accepted."
+  code-invalid: "<prefix><red>Wrong or already used code."
+  code-limited: "<prefix><yellow>Too many attempts. Wait a minute."
+  dialog-resend: "Send again"
+  dialog-cancel: "Disconnect"
+  dialog-submit: "Submit code"
+  dialog-code: "Authenticator code"
   title: "<aqua>Confirm your login"
   subtitle: "<gray>Sent to <white><channels></white>"
   actionbar: "<gray>Waiting for confirmation <dark_gray>|</dark_gray> <white><seconds>s"
   bossbar: "<gray>Confirm the login in <white><channels></white> <dark_gray>|</dark_gray> <white><seconds>s"
   resend: "<prefix><green>Confirmation sent again."
+  command-blocked: "<prefix><red>Finish the login confirmation first."
   resend-cooldown: "<prefix><yellow>Wait <white><seconds></white>s before resending."
   dialog-title: "Confirm your login"
   dialog-body: "<gray>The request was sent to <white><channels></white>.<newline>It expires in <white><seconds></white> seconds."
 
 prompt:
+  invalid: "This request is no longer valid."
   title: "Login request"
   player: "Player"
   address: "Address"
   server: "Server"
+  geo: "Country"
   client: "Client"
   expires: "Expires"
   approve: "Allow"
@@ -71,14 +121,30 @@ prompt:
   expired: "Expired"
   cancelled: "Cancelled"
   disconnected: "Player disconnected"
+  second-title: "Second admin approval"
+  second-requested: "Requested by"
+  second-approve: "Approve login"
+  second-deny: "Deny login"
+  second-approved: "Approved by a second admin"
+  second-denied: "Denied by a second admin"
   decided-elsewhere: "Already decided in another channel"
 
 session:
   header: "<prefix><gray>Active sessions: <white><count></white>"
+  trusted: "trusted"
+  device: "device"
   entry: "<gray> - <white><network></white> <dark_gray>(<client>)</dark_gray>, last seen <white><date></white>"
   none: "<prefix><gray>No active sessions."
   revoked-all: "<prefix><green>All sessions revoked."
   revoked-current: "<prefix><green>All sessions revoked, except the current one."
+
+account:
+  frozen-self: "<prefix><yellow>Your account is frozen."
+  unfrozen-self: "<prefix><green>Your account is unfrozen."
+
+notify:
+  on: "<prefix><green>Login notifications enabled."
+  off: "<prefix><yellow>Login notifications disabled."
 
 recovery:
   issued: "<prefix><green>New recovery codes, each valid once:"
@@ -86,6 +152,21 @@ recovery:
   remaining: "<prefix><gray>Recovery codes left: <white><count></white>"
   invalid: "<prefix><red>This recovery code is invalid or already used."
   used: "<prefix><green>Recovery code accepted. All sessions were reset."
+
+history:
+  header: "<prefix><gray>Recent logins for <white><player></white>:"
+  entry: "<gray><date> <white><action></white> <dark_gray><address></dark_gray>"
+  empty: "<prefix><gray>No login history yet."
+  action:
+    login.session: "Session login"
+    login.challenge: "Challenge sent"
+    login.approved: "Approved"
+    login.denied: "Denied"
+    login.timeout: "Timed out"
+    login.banned: "Banned"
+    login.frozen: "Frozen"
+    login.grant-failed: "Grant failed"
+    sessions.revoked: "Sessions revoked"
 
 status:
   header: "<prefix><gray>2FA status for <white><player></white>"
@@ -96,10 +177,23 @@ status:
   recovery: "<gray>Recovery codes left: <white><count></white>"
   last-login: "<gray>Last confirmed login: <white><date></white>"
 
+audit:
+  event: "<gray><action> <white><player></white> by <white><actor></white> <dark_gray><details></dark_gray>"
+
+linked-roles:
+  authorize: "<prefix><gray>Authorize Linked Roles: <white><url></white>"
+  unavailable: "<prefix><red>Linked Roles are not configured."
+  done: "<prefix><green>Linked Roles updated. You can close this page."
+  failed: "<prefix><red>This authorization link is invalid or expired."
+
 access:
   interview-required: "<prefix><red>This server is available only to members with the required Discord role."
 
 admin:
+  debug-on: "<prefix><yellow>Debug logging is on until the next reload."
+  debug-off: "<prefix><green>Debug logging is off."
+  status: "<prefix><gray>Storage: <white><storage></white><newline>Channels: <white><channels></white><newline>Active players: <white><actors></white>"
+  never: "never"
   revoke-done: "<prefix><green>Sessions of <white><player></white> revoked."
   unlink-done: "<prefix><green><white><player></white> unlinked from <white><channel></white>."
   ban-done: "<prefix><green>Network <white><network></white> banned."
@@ -107,5 +201,70 @@ admin:
   bans-header: "<prefix><gray>Active bans: <white><count></white>"
   bans-entry: "<gray> - <white><network></white>, <gray>until <white><date></white>, by <white><actor></white>"
   bans-none: "<prefix><gray>There are no active bans."
+  addons-header: "<prefix><gray>Addons: <white><count></white>"
+  addons-entry: "<gray> - <white><id></white> <dark_gray>v<version></dark_gray> <gray>channels: <white><channels></white>"
+  addons-none: "<prefix><gray>No addons are installed."
+  freeze-done: "<prefix><green>Account <white><player></white> frozen."
+  unfreeze-done: "<prefix><green>Account <white><player></white> unfrozen."
+  stolen-done: "<prefix><green>Account <white><player></white> marked stolen: sessions revoked, network banned."
+  roles-synced: "<prefix><green>Roles synced for <white><player></white>: <green>+<added></green> / <red>-<removed></red>."
   audit-header: "<prefix><gray>Recent events for <white><player></white>:"
   audit-entry: "<gray><date> <white><action></white> <dark_gray>by</dark_gray> <white><actor></white>"
+
+# Reasons written to sentinel_bans and shown by the admin commands.
+ban:
+  reason:
+    login-denied: "Login denied via <channel>"
+    admin: "Administrative ban"
+
+# Discord slash command descriptions (Discord does not render MiniMessage).
+discord:
+  command:
+    freeze-context: "Sentinel: freeze account"
+    status-context: "Sentinel: account status"
+    code-modal: "Code shown in game"
+    reason-modal: "Reason shown to the player"
+    link: "Link a Minecraft account"
+    code-option: "Code shown in game"
+    minecraft-option: "Your Minecraft name"
+    sessions: "List active sessions"
+    logout-all: "Revoke every session"
+    unlink: "Unlink this Discord account"
+    notifications: "Login notifications"
+    notifications-option: "on or off"
+    recovery: "New recovery codes"
+    freeze: "Freeze this account"
+    history: "Recent login history"
+    unfreeze: "Unfreeze this account"
+    sentinel: "Admin lookup"
+    linked-roles: "Authorize Discord Linked Roles"
+    player-option: "Minecraft name"
+
+telegram:
+  command:
+    start: "Link the bot to Minecraft"
+    link: "Link with a code from the game"
+    sessions: "Active sessions"
+    logout_all: "Revoke every session"
+    unlink: "Unlink this Telegram account"
+    notifications: "Login notifications on or off"
+    recovery: "New recovery codes"
+    freeze: "Freeze this account"
+    history: "Recent login history"
+    unfreeze: "Unfreeze this account"
+    help: "Commands"
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

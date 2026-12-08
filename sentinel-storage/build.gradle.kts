@@ -9,6 +9,7 @@ kotlin {
 dependencies {
     api(project(":sentinel-core"))
 
+    implementation(libs.kotlinx.coroutines.core)
     implementation(libs.exposed.core)
     implementation(libs.exposed.jdbc)
     implementation(libs.hikari)
@@ -19,5 +20,7 @@ dependencies {
     runtimeOnly(libs.postgresql.jdbc)
 
     testImplementation(libs.junit.jupiter)
+    testImplementation(libs.kotlinx.coroutines.core)
     testRuntimeOnly(libs.junit.platform.launcher)
 }
+

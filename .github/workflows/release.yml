@@ -1,0 +1,93 @@
+# Publishes a GitHub release and two Modrinth versions when a v* tag is pushed.
+# Before the first tag: create the project on Modrinth, then add the repository
+# variable MODRINTH_PROJECT_ID and the secret MODRINTH_TOKEN (scope: create versions).
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  GAME_VERSIONS: | # Minecraft versions listed on Modrinth
+    1.21
+    1.21.1
+    1.21.2
+    1.21.3
+    1.21.4
+    1.21.5
+    1.21.6
+    1.21.7
+    1.21.8
+    1.21.9
+    1.21.10
+    1.21.11
+    26.1
+    26.1.1
+    26.1.2
+    26.2
+    26.3
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Build
+        run: ./gradlew build --stacktrace
+
+      - name: Prepare version and notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -qx "sentinelVersion=$version" gradle.properties
+          grep -qx "version: $version" sentinel-paper/src/main/resources/plugin.yml
+          grep -qF "\"version\": \"$version\"" sentinel-velocity/src/main/resources/velocity-plugin.json
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          awk -v v="## [$version]" 'index($0, v) == 1 {on=1; next} /^(## |\[)/ {on=0} on' CHANGELOG.md > notes.md
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "Sentinel $VERSION" --notes-file notes.md \
+            "sentinel-velocity/build/libs/Sentinel-Velocity-$VERSION.jar" \
+            "sentinel-paper/build/libs/Sentinel-Paper-$VERSION.jar" \
+            "sentinel-addon-totp/build/libs/Sentinel-TOTP-$VERSION.jar"
+
+      - name: Modrinth (Velocity)
+        uses: Kir-Antipov/mc-publish@v3.3
+        with:
+          modrinth-id: ${{ vars.MODRINTH_PROJECT_ID }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          files: sentinel-velocity/build/libs/Sentinel-Velocity-${{ env.VERSION }}.jar
+          name: Sentinel ${{ env.VERSION }} (Velocity)
+          version: ${{ env.VERSION }}-velocity
+          version-type: release
+          loaders: velocity
+          game-versions: ${{ env.GAME_VERSIONS }}
+          changelog-file: notes.md
+
+      - name: Modrinth (Paper)
+        uses: Kir-Antipov/mc-publish@v3.3
+        with:
+          modrinth-id: ${{ vars.MODRINTH_PROJECT_ID }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          files: sentinel-paper/build/libs/Sentinel-Paper-${{ env.VERSION }}.jar
+          name: Sentinel ${{ env.VERSION }} (Paper)
+          version: ${{ env.VERSION }}-paper
+          version-type: release
+          loaders: |
+            paper
+            purpur
+          game-versions: ${{ env.GAME_VERSIONS }}
+          changelog-file: notes.md
