@@ -24,6 +24,7 @@ shadow = "9.6.1"
 # 1.21.8 for the dialog API; everything else must keep working on 1.21 (see PaperDialogGate).
 paper = "1.21.8-R0.1-SNAPSHOT"
 velocity = "3.4.0"
+limboapi = "1.1.27"
 cloud = "2.0.1"
 mccoroutine = "2.23.0"
 
@@ -59,6 +60,7 @@ paper-api = { module = "io.papermc.paper:paper-api", version.ref = "paper" }
 velocity-api = { module = "com.velocitypowered:velocity-api", version.ref = "velocity" }
 cloud-core = { module = "org.incendo:cloud-core", version.ref = "cloud" }
 cloud-paper = { module = "org.incendo:cloud-paper", version.ref = "cloud" }
+limboapi = { module = "net.elytrium.limboapi:api", version.ref = "limboapi" }
 cloud-velocity = { module = "org.incendo:cloud-velocity", version.ref = "cloud" }
 mccoroutine-bukkit-api = { module = "com.github.shynixn.mccoroutine:mccoroutine-bukkit-api", version.ref = "mccoroutine" }
 mccoroutine-bukkit-core = { module = "com.github.shynixn.mccoroutine:mccoroutine-bukkit-core", version.ref = "mccoroutine" }

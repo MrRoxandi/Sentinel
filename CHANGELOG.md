@@ -6,6 +6,21 @@ All notable changes to Sentinel are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-08
+
+### Added
+
+- Velocity: with [LimboAPI](https://github.com/Elytrium/LimboAPI) installed, challenged
+  players wait in a virtual world inside the proxy; no waiting backend is needed.
+- A startup warning when `authentication.waiting-server` names an unknown server.
+
+### Fixed
+
+- The Velocity plugin did not load on Velocity 4.
+- Login cards were not sent when the client had not reported its language yet.
+- Velocity players who needed no confirmation could see "You are already connecting to a
+  server" on join.
+
 ## [2.0.0] - 2026-12-07
 
 First release of the Kotlin rewrite.
@@ -63,5 +78,6 @@ First release of the Kotlin rewrite.
 - Accounts with a linked channel cannot change links before the login passed 2FA, and a held
   player cannot run `/sentinel` commands.
 
-[Unreleased]: https://github.com/MrRoxandi/Sentinel/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/MrRoxandi/Sentinel/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/MrRoxandi/Sentinel/releases/tag/v2.1.0
 [2.0.0]: https://github.com/MrRoxandi/Sentinel/releases/tag/v2.0.0
