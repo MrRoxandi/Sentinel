@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
   pull_request:
   workflow_dispatch:
 
@@ -12,21 +12,31 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        java: [21, 25]
+    name: build (JDK ${{ matrix.java }})
     steps:
       - uses: actions/checkout@v7
 
+      # The modules compile with a JDK 21 toolchain, so 21 is always installed; the last
+      # version listed becomes JAVA_HOME and runs Gradle.
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 21
+          java-version: |
+            21
+            ${{ matrix.java }}
 
       - uses: gradle/actions/setup-gradle@v6
 
+      # Storage tests start PostgreSQL and MariaDB in Docker through Testcontainers.
       - name: Build
-        run: ./gradlew build --stacktrace
+        run: ./gradlew build --stacktrace -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64
 
       - name: Upload jars
-        if: success()
+        if: success() && matrix.java == 21
         uses: actions/upload-artifact@v7
         with:
           name: jars
