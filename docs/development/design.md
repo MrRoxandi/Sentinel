@@ -74,15 +74,21 @@ optional `Sentinel-TOTP-<version>.jar` addon. All target Java 21.
 
 1. A player connects. Sentinel loads the account, its links, the active sessions and the
    network bans in one database round trip.
-2. If the player is not linked and 2FA is optional for them, the connection continues. If
-   2FA is required for their group, the player is kicked with instructions.
-3. If a valid session covers this network, the connection continues without a challenge.
-4. Otherwise the player is moved to the configured waiting backend (Velocity) or held in
+2. A banned network or a frozen account is refused. An emergency bypass from the console
+   (`sentinel bypass`) lets the player in without a challenge or a session.
+3. With `staff-only`, a player outside `required-for` continues whatever links they have.
+   If the player is not linked and 2FA is optional for them, the connection continues. If
+   2FA is required for them, the player is kicked with instructions, unless no channel is
+   loaded at all: in that observation mode the player continues and the log names them.
+4. If a valid session covers this network, the connection continues without a challenge.
+5. Otherwise the player is moved to the configured waiting backend (Velocity) or held in
    the connection configuration phase (Paper), and a card with the address, server, client
-   and expiry time is sent to every linked channel that has notifications enabled.
-5. The first valid decision closes the remaining cards and either releases the player or
-   disconnects them. A deny can also ban the network.
-6. An approval issues a session bound to the network prefix: `/32` for IPv4, `/64` for
+   and expiry time is sent to every linked channel that has notifications enabled. A
+   channel that throws is retried twice; the player is told which channels got no card.
+6. The first valid decision closes the remaining cards and either releases the player or
+   disconnects them. A deny can also ban the network. Platform events
+   (`SentinelLoginApprovedEvent`, `SentinelLoginDeniedEvent`) tell other plugins.
+7. An approval issues a session bound to the network prefix: `/32` for IPv4, `/64` for
    IPv6 by default. "Allow and trust" issues a longer session for the player's own
    network.
 
@@ -110,6 +116,7 @@ sealed interface AuthState {
 | `Idle` | `Connect` | `Checking` | load account, links, session, ban |
 | `Checking` | not linked, 2FA optional | `Verified` | release |
 | `Checking` | not linked, 2FA required | `Closed` | kick with the linking hint |
+| `Checking` | console bypass active | `Verified` | release, audit `login.bypass` |
 | `Checking` | valid session | `Verified` | release, touch the session |
 | `Checking` | network banned | `Closed` | kick |
 | `Checking` | approval needed | `Challenged` | hold, send cards, schedule timeout |
@@ -301,6 +308,9 @@ The full syntax, semantics and the open review points are in
   destination configured (`audit-channel`, `audit-chat`, `audit-peer`).
 - `channels.disabled` skips a channel at startup and `channels.required-capability`
   decides whether a link counts as 2FA for `required-for`.
+- `/sentinel doctor` runs the shared checks of `core.doctor.Doctor` (database round trip,
+  tokens, channel states, risky policies) plus the platform's own (where players wait,
+  forwarding, login dialog, primary auth) and prints each as OK, WARN or ERROR.
 - The account locale is stored by `/2fa lang`; messages fall back to the client locale
   when `localization.use-client-locale` is true.
 
@@ -370,10 +380,14 @@ reload never changes the running behaviour:
 
 | File | Contents |
 | --- | --- |
-| `config.yml` | Storage, policies, sessions, linking, rate limits, bans, localization, cluster |
+| `config.yml` | The essentials and a `preset`; `config.reference.yml` lists every key with its default |
 | `messengers.yml` | Tokens, Discord `guilds`/`allowed-guilds`, Telegram and VK settings |
 | `roles.yml` | Role and nickname synchronization rules |
 | `lang/<locale>.yml` | All messages, in MiniMessage; see [messages](../configuration/messages.md) |
+
+Defaults come from the data classes, or from `Presets.base(name)` when `config.yml` names a
+`preset`; a key in the file always wins. `config.reference.yml` is rewritten on each start
+and never read.
 
 Messages are selected by the account locale, then the player's client locale, then
 `localization.default-locale`. A translation may be partial: missing keys fall back to
@@ -393,7 +407,12 @@ localization:
   Configurate, Exposed and HikariCP are relocated under `dev.roxandi.sentinel.libs`.
   LuckPerms, MiniPlaceholders and LimboAuth are optional dependencies.
 - **Paper**: one self-contained shadow jar with `plugin.yml`; Cloud and MCCoroutine are
-  relocated. AuthMe is a soft dependency.
+  relocated. AuthMe and PlaceholderAPI are soft dependencies.
+- bStats is relocated in both jars and switched off by `metrics.bstats: false`.
+- Archives are built without timestamps and in a fixed order, so a tag rebuilds
+  byte-identical jars; releases list their SHA-256 sums.
+- `DatabaseCopy` (behind `sentinel migrate`) copies every table into another database
+  type after creating its schema.
 
 ## Testing
 

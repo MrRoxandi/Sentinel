@@ -6,6 +6,30 @@ All notable changes to Sentinel are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Observation mode: while no channel is loaded, nobody is locked out and the log names the
+  players who would have to link. A messenger enabled without a token is not started.
+- `sentinel bypass <player> <minutes>`, a console-only emergency login, audited.
+- `/sentinel doctor` checks the database, tokens, channels, policies, where players wait,
+  forwarding, the login dialog and primary auth.
+- `preset: small-server | network | strict`; the generated `config.yml` is about 30 lines
+  and `config.reference.yml` lists every key.
+- `authentication.staff-only`: only players in `required-for` are ever challenged.
+- Card delivery is retried, and the player is told which messenger could not be reached.
+- `SentinelLoginApprovedEvent` and `SentinelLoginDeniedEvent` on Velocity and Paper.
+- PlaceholderAPI placeholders on Paper: `%sentinel_linked%`, `%sentinel_channels%`,
+  `%sentinel_session_expires%`, `%sentinel_verified%`.
+- `sentinel migrate <type>` copies the database to another storage type.
+- bStats server count, off with `metrics.bstats: false`.
+- Reproducible jars and SHA-256 sums in releases.
+- Security policy, threat model, supported versions, Russian README, issue templates.
+
+### Fixed
+
+- A config.yml without `authentication.failure-policy.messengers` failed to load.
+- A role condition comparing a placeholder with a non-numeric value aborted the role sync.
+
 ## [2.1.0] - 2026-12-08
 
 ### Added
