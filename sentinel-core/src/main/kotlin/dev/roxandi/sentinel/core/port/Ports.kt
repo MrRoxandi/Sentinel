@@ -39,6 +39,8 @@ data class SessionRecord(
     val createdAt: Instant,
     val lastSeenAt: Instant,
     val expiresAt: Instant,
+    /** Exact address of the last use; null for sessions granted before it was recorded. */
+    val lastAddress: String? = null,
 )
 
 data class BanRecord(
@@ -126,11 +128,14 @@ interface SessionsPort {
         ttlMillis: Long,
         maxPerAccount: Int,
         country: String? = null,
+        address: String? = null,
     ): SessionRecord?
 
     suspend fun findValid(player: PlayerId, network: String, now: Instant): SessionRecord?
     suspend fun findLatestValid(player: PlayerId, now: Instant): SessionRecord?
-    suspend fun touch(sessionId: UUID, now: Instant)
+
+    /** Records a use; a null [address] keeps the stored one. */
+    suspend fun touch(sessionId: UUID, now: Instant, address: String? = null)
 
     /** Extends an existing session; no-op when sliding is disabled or the row is gone. */
     suspend fun extend(sessionId: UUID, expiresAt: Instant) = Unit

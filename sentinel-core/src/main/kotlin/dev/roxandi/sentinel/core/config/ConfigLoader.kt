@@ -188,6 +188,7 @@ class ConfigLoader(
             ipv4Prefix = int("sessions.ipv4-prefix", default.ipv4Prefix),
             ipv6Prefix = int("sessions.ipv6-prefix", default.ipv6Prefix),
             maxPerAccount = int("sessions.max-per-account", default.maxPerAccount),
+            notifyNewAddress = bool("sessions.notify-new-address", default.notifyNewAddress),
         )
 
         private fun linking(default: LinkingConfig) = LinkingConfig(

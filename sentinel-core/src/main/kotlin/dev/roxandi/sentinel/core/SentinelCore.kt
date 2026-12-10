@@ -25,6 +25,7 @@ import dev.roxandi.sentinel.api.channel.LinkingFlow
 import dev.roxandi.sentinel.api.channel.LinkedRoleSnapshot
 import dev.roxandi.sentinel.api.channel.SecondApprovalPrompt
 import dev.roxandi.sentinel.api.DeliveryRef
+import dev.roxandi.sentinel.api.LoginNotice
 import dev.roxandi.sentinel.api.channel.ChannelStorage
 import dev.roxandi.sentinel.api.addon.AuthIntegration
 import dev.roxandi.sentinel.api.channel.ChannelContext
@@ -695,6 +696,7 @@ class SentinelCore(
                 ttlMillis = ttl.toMillis(),
                 maxPerAccount = cfg.sessions.maxPerAccount,
                 country = effect.challenge.country,
+                address = Networks.display(conn.address),
             )
             if (granted != null) {
                 metrics.inc("sentinel_sessions_granted_total")
@@ -713,10 +715,44 @@ class SentinelCore(
 
         is Effect.TouchSession -> {
             val now = clock.instant()
-            sessions.touch(effect.sessionId, now)
+            sessions.touch(effect.sessionId, now, effect.address)
             val cfg = configProvider()
             if (cfg.sessions.sliding) {
                 sessions.extend(effect.sessionId, now.plus(cfg.sessions.duration))
+            }
+            null
+        }
+
+        is Effect.NotifyNewAddress -> {
+            val cfg = configProvider()
+            val conn = effect.conn
+            val locale = accounts.get(player)?.locale
+                ?: conn.clientLocale.takeIf { cfg.localization.useClientLocale }
+                ?: cfg.localization.defaultLocale
+            val notice = LoginNotice(
+                player = PlayerRef(player.value, conn.username),
+                maskedAddress = if (cfg.security.maskAddressInPrompts) {
+                    Networks.masked(conn.address)
+                } else {
+                    Networks.display(conn.address)
+                },
+                geo = effect.country,
+                server = conn.targetServer,
+                client = conn.clientBrand,
+                at = clock.instant(),
+                locale = java.util.Locale.forLanguageTag(locale),
+            )
+            links.forPlayer(player).filter { it.notify }.forEach { link ->
+                val channel = channels.get(link.channel)
+                if (channel == null || Capability.NOTIFICATIONS !in channel.capabilities) return@forEach
+                // Launched: the player is already in, a slow messenger must not hold the actor.
+                scope.launch {
+                    runCatching {
+                        withTimeoutOrNull(NOTICE_TIMEOUT_MS) {
+                            channel.deliverNotice(ChannelAccount(link.channel, link.externalId), notice)
+                        }
+                    }.warnOnFailure { "Login notice through ${link.channel} failed" }
+                }
             }
             null
         }
@@ -830,6 +866,22 @@ class SentinelCore(
         }
     }
 
+    /** "It wasn't me" on a login notice: freezes the account, but only for a linked [from]. */
+    suspend fun reportUnrecognizedLogin(player: PlayerId, from: ChannelAccount): Boolean {
+        val linked = links.findByExternal(from.channel, from.id).any { it.player == player }
+        if (!linked) {
+            Log.warn("Ignored a login report from ${from.channel}:${from.id}, which is not linked to that player")
+            return false
+        }
+        val reason = messages.plain(
+            accounts.get(player)?.locale,
+            "notice.freeze-reason",
+            mapOf("channel" to from.channel.value),
+        )
+        setFrozen(player, true, "channel:${from.channel.value}:${from.id}", reason)
+        return true
+    }
+
     suspend fun closeStalePrompts() = promptService.closeStale()
 
     suspend fun close() {
@@ -877,6 +929,7 @@ class SentinelCore(
             setFrozen(PlayerId(ref.player), frozen, actor ?: "channel:${ref.name}", reason)
             true
         },
+        reportLogin = { player, from -> reportUnrecognizedLogin(PlayerId(player), from) },
         snapshot = { ref ->
             val id = PlayerId(ref.player)
             val playerLinks = links.forPlayer(id)
@@ -891,6 +944,7 @@ class SentinelCore(
 
     private companion object {
         const val CHANNEL_START_TIMEOUT_MS = 20_000L
+        const val NOTICE_TIMEOUT_MS = 10_000L
     }
 
     suspend fun auditAction(

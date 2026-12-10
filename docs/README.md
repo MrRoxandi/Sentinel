@@ -26,6 +26,7 @@ Sentinel is a second factor for Minecraft logins on Velocity and Paper.
 - [Second admin approval](features/four-eyes.md)
 - [Primary auth: AuthMe and LimboAuth](features/auth-integrations.md)
 - [Login history](features/history.md)
+- [Login notices from a new address](features/login-notices.md)
 - [GeoIP country risk](features/geoip.md)
 - [Discord Linked Roles](features/linked-roles.md)
 - [Cluster mode](features/cluster.md)

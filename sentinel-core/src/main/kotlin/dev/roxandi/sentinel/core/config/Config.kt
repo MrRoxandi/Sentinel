@@ -76,6 +76,8 @@ data class SessionsConfig(
     val ipv4Prefix: Int = 32,
     val ipv6Prefix: Int = 64,
     val maxPerAccount: Int = 10,
+    /** A login through a session from another exact address sends a notice to the linked channels. */
+    val notifyNewAddress: Boolean = true,
 )
 
 data class LinkingConfig(

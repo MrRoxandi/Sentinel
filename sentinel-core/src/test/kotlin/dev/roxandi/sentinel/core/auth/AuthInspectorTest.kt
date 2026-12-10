@@ -76,7 +76,12 @@ class AuthInspectorTest {
         targetServer = targetServer,
     )
 
-    private fun session(network: String, brand: String? = "vanilla", country: String? = null) = SessionRecord(
+    private fun session(
+        network: String,
+        brand: String? = "vanilla",
+        country: String? = null,
+        lastAddress: String? = null,
+    ) = SessionRecord(
         id = UUID.randomUUID(),
         player = player,
         network = network,
@@ -87,7 +92,45 @@ class AuthInspectorTest {
         createdAt = clock.instant(),
         lastSeenAt = clock.instant(),
         expiresAt = clock.instant().plus(Duration.ofDays(7)),
+        lastAddress = lastAddress,
     )
+
+    @Test
+    fun `a session last used from another address asks for a notice`() = runBlocking {
+        links.add(player, ChannelId.DISCORD)
+        val session = session("203.0.113.0/24", lastAddress = "203.0.113.99")
+        sessions.rows += session
+        config = SentinelConfig(sessions = SentinelConfig().sessions.copy(ipv4Prefix = 24))
+        assertEquals(
+            CheckVerdict.ValidSession(session.id, session.network, newAddress = true, country = "DE"),
+            inspector(geo = { "DE" }).inspect(conn()),
+        )
+    }
+
+    @Test
+    fun `a session used from the same address asks for no notice`() = runBlocking {
+        links.add(player, ChannelId.DISCORD)
+        val session = session("203.0.113.7/32", lastAddress = "203.0.113.7")
+        sessions.rows += session
+        assertEquals(CheckVerdict.ValidSession(session.id, session.network), inspector(geo = { "DE" }).inspect(conn()))
+    }
+
+    @Test
+    fun `a session without a stored address asks for no notice`() = runBlocking {
+        links.add(player, ChannelId.DISCORD)
+        val session = session("*")
+        sessions.rows += session
+        assertEquals(CheckVerdict.ValidSession(session.id, "*"), inspector().inspect(conn()))
+    }
+
+    @Test
+    fun `new address notices can be turned off`() = runBlocking {
+        links.add(player, ChannelId.DISCORD)
+        val session = session("*", lastAddress = "198.51.100.1")
+        sessions.rows += session
+        config = SentinelConfig(sessions = SentinelConfig().sessions.copy(notifyNewAddress = false))
+        assertEquals(CheckVerdict.ValidSession(session.id, "*"), inspector().inspect(conn()))
+    }
 
     @Test
     fun `an unlinked player without the requirement passes`() = runBlocking {
@@ -332,13 +375,14 @@ class AuthInspectorTest {
             ttlMillis: Long,
             maxPerAccount: Int,
             country: String?,
+            address: String?,
         ): SessionRecord? = null
 
         override suspend fun findValid(player: PlayerId, network: String, now: Instant): SessionRecord? =
             rows.firstOrNull { it.network == network || it.network == "*" }
 
         override suspend fun findLatestValid(player: PlayerId, now: Instant): SessionRecord? = rows.lastOrNull()
-        override suspend fun touch(sessionId: UUID, now: Instant) = Unit
+        override suspend fun touch(sessionId: UUID, now: Instant, address: String?) = Unit
         override suspend fun listActive(player: PlayerId, now: Instant): List<SessionRecord> = rows
         override suspend fun revokeAll(player: PlayerId) = Unit
         override suspend fun delete(sessionId: UUID): Boolean = false

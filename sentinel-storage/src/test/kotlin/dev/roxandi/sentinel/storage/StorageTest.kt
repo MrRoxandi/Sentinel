@@ -193,7 +193,7 @@ class StorageTest {
         try {
             nodes.map { async(kotlinx.coroutines.Dispatchers.IO) { Migrator(it).migrateSuspend() } }.awaitAll()
             Migrator(nodes.first()).migrateSuspend()
-            assertEquals(6L, nodes.first().tx { SchemaVersion.selectAll().count() })
+            assertEquals(7L, nodes.first().tx { SchemaVersion.selectAll().count() })
         } finally {
             nodes.forEach { it.close() }
         }
@@ -253,7 +253,34 @@ class StorageTest {
         database(StorageType.SQLITE).use { db ->
             Migrator(db).migrateSuspend()
             Migrator(db).migrateSuspend()
-            assertEquals(6L, db.tx { SchemaVersion.selectAll().count() })
+            assertEquals(7L, db.tx { SchemaVersion.selectAll().count() })
+        }
+    }
+
+    @Test
+    fun `migration 7 adds the last address to existing sessions`() = runBlocking {
+        database(StorageType.SQLITE).use { db ->
+            Migrator(db).migrateSuspend()
+            // Roll back to a version 6 database: no last_address column yet.
+            db.tx {
+                exec("ALTER TABLE sentinel_sessions DROP COLUMN last_address")
+                SchemaVersion.deleteWhere { version eq 7 }
+            }
+            Migrator(db).migrateSuspend()
+
+            val accounts = AccountRepository(db, clock)
+            val sessions = SessionRepository(db, clock)
+            val player = PlayerId(UUID.randomUUID())
+            accounts.ensure(player, "Roxandi")
+            val network = "203.0.113.0/24"
+            val granted = sessions.grant(player, 0, network, null, false, 60_000, 10, address = "203.0.113.7")
+            assertEquals("203.0.113.7", granted?.lastAddress)
+            assertEquals("203.0.113.7", sessions.findValid(player, network, clock.instant())?.lastAddress)
+
+            sessions.touch(granted!!.id, clock.instant(), "203.0.113.8")
+            assertEquals("203.0.113.8", sessions.findValid(player, network, clock.instant())?.lastAddress)
+            sessions.touch(granted.id, clock.instant())
+            assertEquals("203.0.113.8", sessions.findValid(player, network, clock.instant())?.lastAddress)
         }
     }
 

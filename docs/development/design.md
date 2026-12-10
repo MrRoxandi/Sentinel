@@ -81,6 +81,10 @@ optional `Sentinel-TOTP-<version>.jar` addon. All target Java 21.
    2FA is required for them, the player is kicked with instructions, unless no channel is
    loaded at all: in that observation mode the player continues and the log names them.
 4. If a valid session covers this network, the connection continues without a challenge.
+   When the session was last used from another exact address (a wider prefix, or
+   `bind-to-network: false`), every linked channel with notifications gets a
+   [login notice](../features/login-notices.md) with an "It wasn't me" button. Nothing
+   waits for it; the button freezes the account.
 5. Otherwise the player is moved to the configured waiting backend (Velocity) or held in
    the connection configuration phase (Paper), and a card with the address, server, client
    and expiry time is sent to every linked channel that has notifications enabled. A
@@ -117,7 +121,7 @@ sealed interface AuthState {
 | `Checking` | not linked, 2FA optional | `Verified` | release |
 | `Checking` | not linked, 2FA required | `Closed` | kick with the linking hint |
 | `Checking` | console bypass active | `Verified` | release, audit `login.bypass` |
-| `Checking` | valid session | `Verified` | release, touch the session |
+| `Checking` | valid session | `Verified` | release, touch the session with the address, notice if the address is new |
 | `Checking` | network banned | `Closed` | kick |
 | `Checking` | approval needed | `Challenged` | hold, send cards, schedule timeout |
 | `Challenged` | approve | `Granting` | grant a session for the current epoch |
@@ -139,7 +143,7 @@ MariaDB/MySQL, PostgreSQL (recommended for a network).
 | --- | --- |
 | `sentinel_accounts` | One row per game account: last name, epoch, locale |
 | `sentinel_links` | Channel accounts: player, channel id, external id, display name, notifications |
-| `sentinel_sessions` | Issued sessions: network prefix, epoch, trusted flag, expiry |
+| `sentinel_sessions` | Issued sessions: network prefix, last exact address (schema v7), epoch, trusted flag, expiry |
 | `sentinel_link_codes` | Linking codes in both directions, stored as hashes with a TTL |
 | `sentinel_bans` | Network bans with reason, author and optional expiry |
 | `sentinel_prompts` | Delivered cards, so they can be closed after a restart |

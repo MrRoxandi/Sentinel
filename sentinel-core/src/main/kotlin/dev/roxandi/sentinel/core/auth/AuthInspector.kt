@@ -13,6 +13,7 @@ import dev.roxandi.sentinel.core.net.Networks
 import dev.roxandi.sentinel.core.port.AccountsPort
 import dev.roxandi.sentinel.core.port.BansPort
 import dev.roxandi.sentinel.core.port.LinksPort
+import dev.roxandi.sentinel.core.port.SessionRecord
 import dev.roxandi.sentinel.core.port.SessionsPort
 import java.time.Clock
 
@@ -104,7 +105,7 @@ class AuthInspector(
                     requiresNewCountry(session.country, country, authentication.challengeWhen.newCountry) ->
                     challenge(account.epoch, playerLinks.map { it.channel.value }, secondApproval, country)
 
-                else -> CheckVerdict.ValidSession(session.id, session.network)
+                else -> validSession(session, conn, country, cfg)
             }
         }
 
@@ -113,7 +114,7 @@ class AuthInspector(
             val newNetwork = authentication.challengeWhen.newNetwork && latest.network != network
             val newBrand = requiresNewBrand(conn, latest.clientBrand, authentication.challengeWhen.newClientBrand)
             val newCountry = requiresNewCountry(latest.country, country, authentication.challengeWhen.newCountry)
-            if (!newNetwork && !newBrand && !newCountry) return CheckVerdict.ValidSession(latest.id, latest.network)
+            if (!newNetwork && !newBrand && !newCountry) return validSession(latest, conn, country, cfg)
         }
 
         val sessionOptional = latest == null && !authentication.challengeWhen.noSession
@@ -123,6 +124,13 @@ class AuthInspector(
         }
 
         return challenge(account.epoch, playerLinks.map { it.channel.value }, secondApproval, country)
+    }
+
+    /** A session without a stored address (granted before it was recorded) never asks for a notice. */
+    private fun validSession(session: SessionRecord, conn: ConnectionInfo, country: String?, cfg: SentinelConfig): CheckVerdict.ValidSession {
+        val previous = session.lastAddress
+        val newAddress = cfg.sessions.notifyNewAddress && previous != null && previous != Networks.display(conn.address)
+        return CheckVerdict.ValidSession(session.id, session.network, newAddress, country.takeIf { newAddress })
     }
 
     private fun challenge(epoch: Long, channels: List<String>, secondApproval: Boolean, country: String?) =

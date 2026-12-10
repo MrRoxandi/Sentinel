@@ -8,6 +8,7 @@ import dev.roxandi.sentinel.api.ChannelId
 import dev.roxandi.sentinel.api.ChallengeId
 import dev.roxandi.sentinel.api.Decision
 import dev.roxandi.sentinel.api.DeliveryRef
+import dev.roxandi.sentinel.api.LoginNotice
 import dev.roxandi.sentinel.api.LoginPrompt
 import dev.roxandi.sentinel.api.PlayerRef
 import dev.roxandi.sentinel.api.PromptOutcome
@@ -179,6 +180,12 @@ interface ChannelContext {
     suspend fun history(player: PlayerRef, limit: Int = 20): List<LoginHistoryEntry>
 
     suspend fun linkedRoleSnapshot(player: PlayerRef): LinkedRoleSnapshot
+
+    /**
+     * "It wasn't me" on a [LoginNotice]: freezes [player] when [from] is linked to it.
+     * False when it is not; then nothing changes.
+     */
+    suspend fun reportUnrecognizedLogin(player: java.util.UUID, from: ChannelAccount): Boolean = false
 }
 
 /**
@@ -198,6 +205,9 @@ interface AuthChannel {
     suspend fun conclude(ref: DeliveryRef, prompt: LoginPrompt, outcome: PromptOutcome) {}
     suspend fun verifyCode(account: ChannelAccount, code: String): Boolean = false
     suspend fun notify(to: ChannelAccount, message: ChannelMessage) {}
+
+    /** A session let a login in from a new address; only asked of [Capability.NOTIFICATIONS]. */
+    suspend fun deliverNotice(to: ChannelAccount, notice: LoginNotice) {}
 
     /** Sends an event to the channel's audit destination, when one is configured. */
     suspend fun audit(message: ChannelMessage) {}

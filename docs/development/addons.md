@@ -47,7 +47,11 @@ Implement `AuthChannel` from `sentinel-api`:
 - `verifyCode`: code channels (TOTP, e-mail OTP); the player types `/2fa code <digits>`;
 - `LinkingFlow.InGameSetup`: `/link <id>` runs your setup. `showQr` is shown as a
   click-to-copy line, and `askCode("")` uses the built-in localized question;
-- `notify/audit`: notifications and audit sinks.
+- `notify/audit`: notifications and audit sinks;
+- `deliverNotice`: a [login notice](../features/login-notices.md), asked only of channels
+  with `Capability.NOTIFICATIONS`. Offer an "It wasn't me" action that calls
+  `ctx.reportUnrecognizedLogin(notice.player.player, from)`; it returns false when `from`
+  is not linked to that player. The default does nothing.
 
 `ChannelContext` gives the addon its own data directory (`addons/<id>/`), shared
 `ChannelStorage`, `SecretBox`, HTTP client, account lookup, linking and session
@@ -93,7 +97,8 @@ clock drift is accepted and a used code never works again. `/2fa unlink totp` re
 
 ## Testing
 
-`sentinel-api-testkit` has `FakeChannelContext` (in-memory storage, recorded decisions),
+`sentinel-api-testkit` has `FakeChannelContext` (in-memory storage, recorded decisions and
+`unrecognizedLogins`),
 `InMemoryChannelStorage`, `FakeSecretBox` and `FakeSetupScope` for in-game setup:
 
 ```kotlin

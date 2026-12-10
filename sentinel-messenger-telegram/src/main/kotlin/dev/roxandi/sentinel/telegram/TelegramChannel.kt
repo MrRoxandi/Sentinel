@@ -8,6 +8,7 @@ import dev.roxandi.sentinel.api.ChannelId
 import dev.roxandi.sentinel.api.ChallengeId
 import dev.roxandi.sentinel.api.Decision
 import dev.roxandi.sentinel.api.DeliveryRef
+import dev.roxandi.sentinel.api.LoginNotice
 import dev.roxandi.sentinel.api.LoginPrompt
 import dev.roxandi.sentinel.api.PromptOutcome
 import dev.roxandi.sentinel.api.channel.AuthChannel
@@ -101,6 +102,21 @@ class TelegramChannel(
         api.editMessageText(parts[0], parts[1].toLongOrNull() ?: return, render(prompt, outcome))
     }
 
+    override suspend fun deliverNotice(to: ChannelAccount, notice: LoginNotice) {
+        val locale = notice.locale.language
+        val text = buildString {
+            appendLine(messages.plain(locale, "notice.title"))
+            appendLine("${messages.plain(locale, "prompt.player")}: ${notice.player.name}")
+            appendLine("${messages.plain(locale, "prompt.address")}: ${notice.maskedAddress}")
+            notice.geo?.let { appendLine("${messages.plain(locale, "prompt.geo")}: $it") }
+            notice.server?.let { appendLine("${messages.plain(locale, "prompt.server")}: $it") }
+            notice.client?.let { appendLine("${messages.plain(locale, "prompt.client")}: $it") }
+            appendLine("${messages.plain(locale, "notice.time")}: ${notice.at}")
+        }
+        val button = messages.plain(locale, "notice.not-me") to "sn:$NOT_ME:${notice.player.player}"
+        api.sendMessage(to.id, text, listOf(listOf(button)))
+    }
+
     override suspend fun notify(to: ChannelAccount, message: ChannelMessage) {
         api.sendMessage(to.id, messages.plain(message.locale?.language, message.key, message.placeholders))
     }
@@ -188,9 +204,22 @@ class TelegramChannel(
         val parts = query.data?.split(':') ?: return
         api.answerCallbackQuery(query.id)
         if (parts.size != 3 || parts[0] != "sn") return
+        if (parts[1] == NOT_ME) return reportNotMe(ctx, query, parts[2])
         val decision = decisionOf(parts[1]) ?: return
         val challengeId = runCatching { ChallengeId(UUID.fromString(parts[2])) }.getOrNull() ?: return
         ctx.submitDecision(challengeId, ChannelAccount(id, query.from.id.toString()), decision)
+    }
+
+    /** "It wasn't me": the core checks the link and freezes; the notice loses its button. */
+    private suspend fun reportNotMe(ctx: ChannelContext, query: TgCallbackQuery, player: String) {
+        val uuid = runCatching { UUID.fromString(player) }.getOrNull() ?: return
+        val message = query.message ?: return
+        val locale = localeOf(query.from)
+        if (!ctx.reportUnrecognizedLogin(uuid, ChannelAccount(id, query.from.id.toString()))) {
+            return reply(message.chat.id, messages.plain(locale, "prompt.invalid"))
+        }
+        val text = message.text.orEmpty().trimEnd() + "\n\n" + messages.plain(locale, "notice.frozen")
+        api.editMessageText(message.chat.id.toString(), message.messageId, text)
     }
 
     private suspend fun sessions(ctx: ChannelContext, account: ChannelAccount, from: TgUser, chatId: Long) {
@@ -389,6 +418,10 @@ class TelegramChannel(
 
     private fun localeOf(from: TgUser): String? = from.languageCode
 
+    private companion object {
+        /** Callback wire of "It wasn't me"; the third part is the player UUID, not a challenge. */
+        const val NOT_ME = "x"
+    }
 
 }
 
