@@ -414,10 +414,10 @@ localization:
 
 ## Packaging
 
-- **Velocity**: one self-contained shadow jar with the JDBC drivers. Cloud, Caffeine,
+- **Velocity**: one self-contained shadow jar with the JDBC drivers. Caffeine,
   Configurate, Exposed and HikariCP are relocated under `dev.roxandi.sentinel.libs`.
   LuckPerms, MiniPlaceholders and LimboAuth are optional dependencies.
-- **Paper**: one self-contained shadow jar with `plugin.yml`; Cloud is relocated. AuthMe
+- **Paper**: one self-contained shadow jar with `plugin.yml`. AuthMe
   and PlaceholderAPI are soft dependencies.
 - bStats is relocated in both jars and switched off by `metrics.bstats: false`.
 - Archives are built without timestamps and in a fixed order, so a tag rebuilds

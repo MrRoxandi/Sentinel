@@ -20,7 +20,6 @@ dependencies {
     implementation(project(":sentinel-messenger-telegram"))
     implementation(project(":sentinel-messenger-vk"))
     implementation(libs.kotlinx.coroutines.core)
-    implementation(libs.cloud.velocity)
     implementation(libs.bstats.velocity)
 
     testImplementation(libs.junit.jupiter)
@@ -37,7 +36,6 @@ tasks.shadowJar {
     archiveFileName = "Sentinel-Velocity-${project.version}.jar"
 
     // Relocated so a network can run Sentinel next to other Velocity plugins.
-    relocate("org.incendo.cloud", "dev.roxandi.sentinel.libs.cloud")
     relocate("com.github.benmanes.caffeine", "dev.roxandi.sentinel.libs.caffeine")
     relocate("org.spongepowered.configurate", "dev.roxandi.sentinel.libs.configurate")
     relocate("org.jetbrains.exposed", "dev.roxandi.sentinel.libs.exposed")

@@ -28,7 +28,6 @@ shadow = "9.6.1"
 paper = "1.21.8-R0.1-SNAPSHOT"
 velocity = "3.4.0"
 limboapi = "1.1.27"
-cloud = "2.0.1"
 
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -63,10 +62,7 @@ adventure-minimessage = { module = "net.kyori:adventure-text-minimessage", versi
 
 paper-api = { module = "io.papermc.paper:paper-api", version.ref = "paper" }
 velocity-api = { module = "com.velocitypowered:velocity-api", version.ref = "velocity" }
-cloud-core = { module = "org.incendo:cloud-core", version.ref = "cloud" }
-cloud-paper = { module = "org.incendo:cloud-paper", version.ref = "cloud" }
 limboapi = { module = "net.elytrium.limboapi:api", version.ref = "limboapi" }
-cloud-velocity = { module = "org.incendo:cloud-velocity", version.ref = "cloud" }
 
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junit" }
