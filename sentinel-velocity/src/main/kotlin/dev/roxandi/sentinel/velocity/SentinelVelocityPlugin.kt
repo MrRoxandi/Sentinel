@@ -475,8 +475,8 @@ class SentinelVelocityPlugin @Inject constructor(
 
 
 
-/** bstats.org plugin id of Sentinel-Velocity; 0 until the plugin is registered there, which keeps bStats off. */
-private const val BSTATS_ID = 0
+/** bstats.org plugin id of Sentinel-Velocity. */
+private const val BSTATS_ID = 35959
 
 private object NoopRoleGateway : RoleGateway {
     override suspend fun addRole(guildId: String, userId: String, roleId: String) = false
