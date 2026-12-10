@@ -84,8 +84,10 @@ class AuthInspector(
         val authentication = cfg.authentication
         if (!authentication.enabled) return CheckVerdict.NotRequired
 
+        val required = requirements.required(conn.playerId)
+        if (authentication.staffOnly && !required) return CheckVerdict.NotRequired
         if (playerLinks.isEmpty()) {
-            if (!requirements.required(conn.playerId)) return CheckVerdict.NotRequired
+            if (!required) return CheckVerdict.NotRequired
             if (!linkingAvailable()) {
                 Log.warn("Observation mode: ${conn.username} needs a second factor, but no channel is configured; let in")
                 return CheckVerdict.NotRequired

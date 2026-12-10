@@ -61,6 +61,8 @@ data class AuthenticationConfig(
     val waitingServer: String? = null,
     val challengeTimeout: Duration = Duration.ofSeconds(90),
     val requiredFor: RequiredForConfig = RequiredForConfig(),
+    /** Only players matching [requiredFor] are ever challenged; other links are ignored. */
+    val staffOnly: Boolean = false,
     val challengeWhen: ChallengeWhen = ChallengeWhen(),
     val failurePolicy: FailurePolicies = FailurePolicies(),
     val fourEyes: FourEyesConfig = FourEyesConfig(),

@@ -43,6 +43,8 @@ authentication:
   required-for:
     permissions: [sentinel.require]
     groups: [admin, moderator]
+  # true: only the players above are ever asked; links of everyone else are ignored.
+  staff-only: false
 
   # When a linked player is asked to confirm.
   challenge-when:

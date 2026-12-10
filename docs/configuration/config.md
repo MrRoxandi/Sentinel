@@ -49,6 +49,7 @@ whole of `messengers.yml` and `lang/`.
 | `challenge-timeout` | `90s` | Time to confirm a login. |
 | `required-for.permissions` | `[sentinel.require]` | Players with any of these must have a link. |
 | `required-for.groups` | `[admin, moderator]` | LuckPerms groups that must have a link (Velocity only). |
+| `staff-only` | `false` | `true` protects only the players above: nobody else is ever asked, even with a link. |
 | `challenge-when.no-session` | `true` | Ask when there is no valid session. |
 | `challenge-when.new-network` | `true` | Ask when the network differs from the session. |
 | `challenge-when.new-client-brand` | `false` | Ask when the client brand changed. |

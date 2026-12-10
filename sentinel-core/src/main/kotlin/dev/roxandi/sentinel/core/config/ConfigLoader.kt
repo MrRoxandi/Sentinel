@@ -153,6 +153,7 @@ class ConfigLoader(
                     permissions = strings("authentication.required-for.permissions", default.requiredFor.permissions),
                     groups = strings("authentication.required-for.groups", default.requiredFor.groups),
                 ),
+                staffOnly = bool("authentication.staff-only", default.staffOnly),
                 challengeWhen = ChallengeWhen(
                     noSession = bool("authentication.challenge-when.no-session", default.challengeWhen.noSession),
                     newNetwork = bool("authentication.challenge-when.new-network", default.challengeWhen.newNetwork),

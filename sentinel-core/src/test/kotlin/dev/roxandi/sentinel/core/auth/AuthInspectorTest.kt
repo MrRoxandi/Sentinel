@@ -107,6 +107,15 @@ class AuthInspectorTest {
     }
 
     @Test
+    fun `staff-only ignores the links of other players`() = runBlocking {
+        links.add(player, ChannelId.DISCORD)
+        config = SentinelConfig(authentication = AuthenticationConfig(staffOnly = true))
+        assertEquals(CheckVerdict.NotRequired, inspector().inspect(conn()))
+        required = true
+        assertTrue(inspector().inspect(conn()) is CheckVerdict.ChallengeNeeded)
+    }
+
+    @Test
     fun `a bypassed linked player skips the challenge`() = runBlocking {
         links.add(player, ChannelId.DISCORD)
         assertEquals(CheckVerdict.Bypassed, inspector(bypassed = true).inspect(conn()))
