@@ -24,7 +24,10 @@ import dev.roxandi.sentinel.core.auth.TwoFactorRequirement
 import dev.roxandi.sentinel.core.auth.DiscordAccess
 import dev.roxandi.sentinel.core.config.ConfigLoader
 import dev.roxandi.sentinel.core.config.ConfigProblem
+import dev.roxandi.sentinel.core.config.MessengersConfig
 import dev.roxandi.sentinel.core.config.MessengersConfigLoader
+import dev.roxandi.sentinel.core.doctor.Finding
+import dev.roxandi.sentinel.core.doctor.Severity
 import dev.roxandi.sentinel.core.config.RolesConfig
 import dev.roxandi.sentinel.core.config.RolesConfigLoader
 import dev.roxandi.sentinel.core.config.SentinelConfig
@@ -111,6 +114,8 @@ class SentinelVelocityPlugin @Inject constructor(
     lateinit var addons: List<LoadedAddon>
         private set
 
+    private var messengers = MessengersConfig()
+
     private lateinit var addonManager: AddonManager
     private var clusterCoordinator: ClusterCoordinator? = null
     private var geoProvider: MaxMindGeoProvider? = null
@@ -188,7 +193,7 @@ class SentinelVelocityPlugin @Inject constructor(
             required.permissions.any { online.hasPermission(it) } ||
                 luckPerms.groups(player).any { it in required.groups }
         }
-        val messengers = MessengersConfigLoader(dataDir).load()
+        messengers = MessengersConfigLoader(dataDir).load()
         // Without the virtual limbo, challenged players need a real backend to wait on.
         Startup.report(cfg, messengers, needsWaitingServer = virtualLimbo == null)
         val waiting = cfg.authentication.waitingServer
@@ -349,6 +354,32 @@ class SentinelVelocityPlugin @Inject constructor(
                 }
             }
         }
+    }
+
+    suspend fun diagnose(): List<Finding> = buildList {
+        addAll(core.diagnose(messengers))
+        val waiting = config().authentication.waitingServer
+        add(
+            when {
+                virtualLimbo != null -> Finding(Severity.OK, "hold-limbo")
+                waiting != null && proxy.getServer(waiting).isPresent -> Finding(Severity.OK, "hold-server", mapOf("server" to waiting))
+                else -> Finding(Severity.ERROR, "hold-missing")
+            },
+        )
+        // Not part of the API; read from the implementation when it is there.
+        runCatching { proxy.configuration.javaClass.getMethod("getPlayerInfoForwardingMode").invoke(proxy.configuration) }
+            .getOrNull()?.toString()?.let { mode ->
+                add(
+                    if (mode == "NONE") {
+                        Finding(Severity.WARN, "forwarding-none")
+                    } else {
+                        Finding(Severity.OK, "forwarding-ok", mapOf("mode" to mode.lowercase()))
+                    },
+                )
+            }
+        val primary = core.integrations().keys
+        primary.forEach { add(Finding(Severity.OK, "integration", mapOf("name" to it))) }
+        if (!proxy.configuration.isOnlineMode && primary.isEmpty()) add(Finding(Severity.WARN, "offline-unprotected"))
     }
 
     suspend fun syncRoles(player: PlayerId) = roleSync.reconcile(player)

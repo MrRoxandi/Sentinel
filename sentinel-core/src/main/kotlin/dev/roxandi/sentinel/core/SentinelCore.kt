@@ -302,6 +302,15 @@ class SentinelCore(
 
     fun activeActors(): Long = actors.size()
 
+    /** The shared `/sentinel doctor` checks, including a live database round trip. */
+    suspend fun diagnose(messengers: dev.roxandi.sentinel.core.config.MessengersConfig): List<dev.roxandi.sentinel.core.doctor.Finding> {
+        val databaseError = runCatching { accounts.findByName("\u0000doctor") }
+            .exceptionOrNull()
+            ?.let { it.message ?: it::class.simpleName ?: "error" }
+        val statuses = channels.all().associate { it.id.value to it.status() }
+        return dev.roxandi.sentinel.core.doctor.Doctor.common(configProvider(), messengers, statuses, databaseError)
+    }
+
     fun channelStatuses(): Map<String, String> =
         channels.all().associate { it.id.value to it.status().name }
 

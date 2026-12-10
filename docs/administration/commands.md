@@ -33,6 +33,7 @@ An account with a link can change links only after the current login is confirme
 | `/sentinel reload` | Validate and apply the configuration. |
 | `/sentinel debug [on\|off]` | Toggle the [debug log](logging.md) until the next reload. |
 | `/sentinel status` | Storage, channel states, tracked players. |
+| `/sentinel doctor` | Check the whole setup, see below. |
 | `/sentinel info <player>` | Links and sessions of a player. |
 | `/sentinel revoke <player>` | Revoke every session. |
 | `/sentinel audit <player>` | Recent audit events. |
@@ -46,6 +47,24 @@ An account with a link can change links only after the current login is confirme
 | `/sentinel addons` | List addons (Velocity). |
 
 A player who is still waiting for confirmation cannot run these.
+
+### Doctor
+
+`/sentinel doctor` checks the setup and prints one `OK`, `WARN` or `ERROR` line per item with
+a hint how to fix it:
+
+- the database answers a query;
+- every enabled messenger has a token, and every loaded channel is connected
+  (a channel that failed to start usually has a wrong token, missing bot permissions or,
+  on Discord, a missing intent - the log has the exact reason);
+- observation mode, `authentication.enabled: false`, `failure-policy` set to `allow`, an
+  incomplete [four-eyes](../features/four-eyes.md) setup;
+- Velocity: where challenged players wait (LimboAPI or `waiting-server`), the player info
+  forwarding mode;
+- Paper: whether the login dialog is available (1.21.7+);
+- detected LimboAuth or AuthMe, and an offline-mode server that has neither.
+
+Paste its output into bug reports.
 
 ### Emergency access
 

@@ -10,6 +10,7 @@ import dev.roxandi.sentinel.api.channel.LinkResult
 import dev.roxandi.sentinel.api.channel.LinkingFlow
 import dev.roxandi.sentinel.core.CodeResult
 import dev.roxandi.sentinel.core.ResendResult
+import dev.roxandi.sentinel.core.doctor.Severity
 import dev.roxandi.sentinel.core.model.PlayerId
 import dev.roxandi.sentinel.core.net.Networks
 import dev.roxandi.sentinel.core.port.BanRecord
@@ -388,6 +389,20 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
                 plugin.send(sender, "admin.bypass-done", mapOf("player" to target.name, "minutes" to minutes.toString()))
             }
 
+            "doctor" -> plugin.scope.launch {
+                val findings = plugin.diagnose()
+                plugin.send(sender, "doctor.header")
+                findings.forEach { plugin.send(sender, "doctor.${it.key}", it.placeholders) }
+                plugin.send(
+                    sender,
+                    "doctor.summary",
+                    mapOf(
+                        "errors" to findings.count { it.severity == Severity.ERROR }.toString(),
+                        "warnings" to findings.count { it.severity == Severity.WARN }.toString(),
+                    ),
+                )
+            }
+
             "roles" -> plugin.send(sender, "command.internal-error")
             else -> plugin.send(sender, "command.unknown-subcommand", mapOf("input" to sub))
         }
@@ -400,7 +415,7 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
         args: Array<String>,
     ): List<String> = when (command.name.lowercase()) {
         "sentinel" -> if (args.size == 1) {
-            listOf("reload", "debug", "status", "revoke", "info", "ban", "unban", "bans", "audit", "freeze", "unfreeze", "stolen")
+            listOf("reload", "debug", "status", "doctor", "revoke", "info", "ban", "unban", "bans", "audit", "freeze", "unfreeze", "stolen", "bypass")
                 .filter { it.startsWith(args[0].lowercase()) }
         } else {
             emptyList()

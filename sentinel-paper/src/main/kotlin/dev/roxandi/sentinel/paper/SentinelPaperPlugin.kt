@@ -14,7 +14,10 @@ import dev.roxandi.sentinel.core.auth.DiscordAccess
 import dev.roxandi.sentinel.core.auth.TwoFactorRequirement
 import dev.roxandi.sentinel.core.config.ConfigLoader
 import dev.roxandi.sentinel.core.config.ConfigProblem
+import dev.roxandi.sentinel.core.config.MessengersConfig
 import dev.roxandi.sentinel.core.config.MessengersConfigLoader
+import dev.roxandi.sentinel.core.doctor.Finding
+import dev.roxandi.sentinel.core.doctor.Severity
 import dev.roxandi.sentinel.core.config.SentinelConfig
 import dev.roxandi.sentinel.core.locale.MessageLoader
 import dev.roxandi.sentinel.core.locale.Messages
@@ -84,6 +87,7 @@ class SentinelPaperPlugin : JavaPlugin() {
     lateinit var platform: PaperPlatform
         private set
 
+    private var messengers = MessengersConfig()
     private lateinit var addonManager: AddonManager
     private var clusterCoordinator: ClusterCoordinator? = null
     private var geoProvider: MaxMindGeoProvider? = null
@@ -144,7 +148,7 @@ class SentinelPaperPlugin : JavaPlugin() {
             val online = server.getPlayer(player.value) ?: return@TwoFactorRequirement false
             cfg.authentication.requiredFor.permissions.any { online.hasPermission(it) }
         }
-        val messengers = MessengersConfigLoader(dataFolder.toPath()).load()
+        messengers = MessengersConfigLoader(dataFolder.toPath()).load()
         Startup.report(cfg, messengers, needsWaitingServer = false)
         if (cfg.cluster.enabled) logger.warning("cluster.enabled has no effect on Paper")
         val discord = if (messengers.discord.enabled && messengers.discord.token.isNotBlank()) DiscordChannel(messengers.discord, messages) else null
@@ -256,6 +260,14 @@ class SentinelPaperPlugin : JavaPlugin() {
         database?.close()
         runCatching { geoProvider?.close() }
         if (::scope.isInitialized) scope.cancel()
+    }
+
+    suspend fun diagnose(): List<Finding> = buildList {
+        addAll(core.diagnose(messengers))
+        add(if (dialogsSupported()) Finding(Severity.OK, "dialog-ok") else Finding(Severity.WARN, "dialog-fallback"))
+        val primary = core.integrations().keys
+        primary.forEach { add(Finding(Severity.OK, "integration", mapOf("name" to it))) }
+        if (!server.onlineMode && primary.isEmpty()) add(Finding(Severity.WARN, "offline-unprotected"))
     }
 
     fun send(source: CommandSender, key: String, placeholders: Map<String, String> = emptyMap()) {

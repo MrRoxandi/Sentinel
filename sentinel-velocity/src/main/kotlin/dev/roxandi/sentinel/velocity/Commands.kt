@@ -15,6 +15,7 @@ import dev.roxandi.sentinel.api.channel.LinkingFlow
 import dev.roxandi.sentinel.core.CodeResult
 import dev.roxandi.sentinel.core.SentinelCore
 import dev.roxandi.sentinel.core.locale.Messages
+import dev.roxandi.sentinel.core.doctor.Severity
 import dev.roxandi.sentinel.core.model.PlayerId
 import dev.roxandi.sentinel.core.port.AccountsPort
 import dev.roxandi.sentinel.core.port.BanRecord
@@ -273,6 +274,19 @@ class AdminCommand(private val plugin: SentinelVelocityPlugin) : SimpleCommand {
                     "unfreeze" -> unfreeze(source, args.getOrNull(1))
                     "stolen" -> stolen(source, args.getOrNull(1))
                     "bypass" -> bypass(source, args)
+                    "doctor" -> {
+                        val findings = plugin.diagnose()
+                        plugin.send(source, "doctor.header")
+                        findings.forEach { plugin.send(source, "doctor.${it.key}", it.placeholders) }
+                        plugin.send(
+                            source,
+                            "doctor.summary",
+                            mapOf(
+                                "errors" to findings.count { it.severity == Severity.ERROR }.toString(),
+                                "warnings" to findings.count { it.severity == Severity.WARN }.toString(),
+                            ),
+                        )
+                    }
                     else -> plugin.send(source, "command.unknown-subcommand", mapOf("input" to sub))
                 }
             }.warnOnFailure { "Command of ${(source as? Player)?.username ?: "console"} failed" }
