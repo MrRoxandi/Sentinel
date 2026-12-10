@@ -276,7 +276,7 @@ class SentinelVelocityPlugin @Inject constructor(
                 MetricsServer(core.metrics, cfg.metrics.bind, cfg.metrics.port, cfg.metrics.path)
             }.onFailure { logger.warn("Metrics endpoint failed to start", it) }.getOrNull()
         }
-        if (cfg.metrics.bstats && BSTATS_ID != 0) {
+        if (cfg.metrics.bstats) {
             runCatching {
                 bstats.make(this, BSTATS_ID).addCustomChart(
                     org.bstats.charts.SimplePie("storage") { cfg.storage.type.name.lowercase() },
