@@ -24,6 +24,8 @@ All notable changes to Sentinel are documented here. The format follows
 - bStats server count, off with `metrics.bstats: false`.
 - Reproducible jars and SHA-256 sums in releases.
 - Security policy, threat model, supported versions, Russian README, issue templates.
+- Storage tests on real PostgreSQL and MariaDB servers (Testcontainers); CI builds on JDK 21
+  and 25.
 
 ### Fixed
 
