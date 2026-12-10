@@ -16,6 +16,7 @@ kyoriOption = "1.1.0"
 slf4j = "2.0.17"
 luckperms = "5.5"
 miniplaceholders = "2.3.0"
+placeholderapi = "2.12.3"
 maxmind = "4.3.0"
 junit = "6.1.3"
 shadow = "9.6.1"
@@ -41,6 +42,7 @@ configurate-kotlin = { module = "org.spongepowered:configurate-extra-kotlin", ve
 kyori-option = { module = "net.kyori:option", version.ref = "kyoriOption" }
 slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 luckperms-api = { module = "net.luckperms:api", version.ref = "luckperms" }
+placeholderapi = { module = "me.clip:placeholderapi", version.ref = "placeholderapi" }
 miniplaceholders-api = { module = "io.github.miniplaceholders:miniplaceholders-api", version.ref = "miniplaceholders" }
 maxmind-geoip2 = { module = "com.maxmind.geoip2:geoip2", version.ref = "maxmind" }
 

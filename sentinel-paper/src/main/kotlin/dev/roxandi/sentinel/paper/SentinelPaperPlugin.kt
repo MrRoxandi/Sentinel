@@ -229,11 +229,27 @@ class SentinelPaperPlugin : JavaPlugin() {
             }
             scope.launch { core.closeStalePrompts() }
         }
+        val placeholders = if (server.pluginManager.getPlugin("PlaceholderAPI") != null) {
+            PlaceholderBridge(this).also {
+                it.register()
+                logger.info("PlaceholderAPI placeholders registered")
+            }
+        } else {
+            null
+        }
         scope.launch {
             core.sentinelEvents.collect { event ->
                 when (event) {
-                    is SentinelEvent.LoginApproved ->
+                    is SentinelEvent.Linked -> placeholders?.invalidate(event.player)
+                    is SentinelEvent.Unlinked -> placeholders?.invalidate(event.player)
+                    is SentinelEvent.SessionsRevoked -> placeholders?.invalidate(event.player)
+                    else -> Unit
+                }
+                when (event) {
+                    is SentinelEvent.LoginApproved -> {
+                        placeholders?.invalidate(event.player)
                         server.pluginManager.callEvent(SentinelLoginApprovedEvent(event.player, event.via.value))
+                    }
 
                     is SentinelEvent.LoginDenied ->
                         server.pluginManager.callEvent(SentinelLoginDeniedEvent(event.player, event.via.value, event.banned))

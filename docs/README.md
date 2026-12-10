@@ -28,6 +28,7 @@ Sentinel is a second factor for Minecraft logins on Velocity and Paper.
 - [Discord Linked Roles](features/linked-roles.md)
 - [Cluster mode](features/cluster.md)
 - [Metrics](features/metrics.md)
+- [PlaceholderAPI placeholders](features/placeholders.md)
 
 ## Development
 

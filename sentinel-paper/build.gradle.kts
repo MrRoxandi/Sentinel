@@ -9,6 +9,7 @@ kotlin {
 
 dependencies {
     compileOnly(libs.paper.api)
+    compileOnly(libs.placeholderapi) { isTransitive = false }
 
     implementation(project(":sentinel-core"))
     implementation(project(":sentinel-storage"))

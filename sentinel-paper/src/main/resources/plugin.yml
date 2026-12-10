@@ -2,7 +2,7 @@ name: Sentinel
 version: 2.1.0
 main: dev.roxandi.sentinel.paper.SentinelPaperPlugin
 api-version: "1.21"
-softdepend: [AuthMe]
+softdepend: [AuthMe, PlaceholderAPI]
 authors: [Roxandi]
 description: Two-factor authentication confirmed in Discord, Telegram or VK.
 commands:

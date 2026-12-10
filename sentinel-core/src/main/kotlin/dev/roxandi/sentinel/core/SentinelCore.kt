@@ -589,6 +589,10 @@ class SentinelCore(
             PlayerSession(it.id.toString(), it.network, it.trusted, it.lastSeenAt)
         }
 
+    /** When the longest-lived active session of the player ends; null without one. */
+    suspend fun sessionExpiry(player: PlayerId): Instant? =
+        sessions.listActive(player, clock.instant()).maxOfOrNull { it.expiresAt }
+
     suspend fun activeSessions(player: PlayerId): Int = sessions.listActive(player, clock.instant()).size
 
     private fun qualifiedChannel(id: ChannelId): Boolean {
