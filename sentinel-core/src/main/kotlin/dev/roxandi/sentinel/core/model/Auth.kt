@@ -73,6 +73,9 @@ sealed interface CheckVerdict {
     /** The target server has an access rule the player does not satisfy. */
     data class AccessDenied(val messageKey: String) : CheckVerdict
     data class Frozen(val reason: String?) : CheckVerdict
+
+    /** An administrator let the player in without a second factor for a limited time. */
+    data object Bypassed : CheckVerdict
 }
 
 sealed interface AuthState {

@@ -104,6 +104,11 @@ class AuthReducer(
                 ),
             )
 
+            CheckVerdict.Bypassed -> Transition(
+                AuthState.Verified(conn, clock.instant()),
+                listOf(Effect.Release(conn), Effect.Audit("login.bypass", mapOf("address" to Networks.masked(conn.address)))),
+            )
+
             is CheckVerdict.AccessDenied -> close(
                 conn = conn,
                 reason = CloseReason.ACCESS_DENIED,

@@ -47,6 +47,21 @@ An account with a link can change links only after the current login is confirme
 
 A player who is still waiting for confirmation cannot run these.
 
+### Emergency access
+
+When every bot is down and an administrator cannot confirm their own login, run in the
+**server console**:
+
+```
+sentinel bypass <player> <minutes>
+```
+
+For 1-1440 minutes the player logs in without a second factor. Bans and freezes still apply,
+no session is issued, and both the bypass and every login through it are written to the audit
+log (`admin.bypass`, `login.bypass`). The bypass lives in memory: a restart clears it, and in
+[cluster mode](../features/cluster.md) it applies only to the proxy where it was run. The
+command is refused in game.
+
 ## In the messengers
 
 | Discord | Telegram | VK | Effect |

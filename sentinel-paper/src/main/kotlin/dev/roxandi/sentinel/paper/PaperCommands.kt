@@ -375,6 +375,19 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
                 }
             }
 
+            "bypass" -> plugin.scope.launch {
+                if (sender is Player) return@launch plugin.send(sender, "command.console-only")
+                val name = args.getOrNull(1)
+                val minutes = args.getOrNull(2)?.toLongOrNull()?.takeIf { it in 1..1440L }
+                if (name == null || minutes == null) {
+                    return@launch plugin.send(sender, "command.invalid-usage", mapOf("usage" to plugin.plain(sender, "command.usage.bypass")))
+                }
+                val target = plugin.core.playerByName(name)
+                    ?: return@launch plugin.send(sender, "command.player-not-found", mapOf("player" to name))
+                plugin.core.bypass(PlayerId(target.player), java.time.Duration.ofMinutes(minutes), "console")
+                plugin.send(sender, "admin.bypass-done", mapOf("player" to target.name, "minutes" to minutes.toString()))
+            }
+
             "roles" -> plugin.send(sender, "command.internal-error")
             else -> plugin.send(sender, "command.unknown-subcommand", mapOf("input" to sub))
         }

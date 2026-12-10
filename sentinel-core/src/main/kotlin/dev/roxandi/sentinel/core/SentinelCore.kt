@@ -160,6 +160,7 @@ class SentinelCore(
         fourEyes = { player -> fourEyesCheck(player) },
         geo = geo,
         linkingAvailable = { channels.all().isNotEmpty() },
+        bypassed = { player -> bypasses[player]?.isAfter(clock.instant()) == true },
     )
     private val promptService = PromptService(channels, links, prompts, configProvider, clock) { player ->
         accounts.get(player)?.locale
@@ -167,6 +168,9 @@ class SentinelCore(
     private val linkService = LinkService(accounts, links, linkCodes, recoveryCodes, configProvider, clock)
     private val history = LoginHistory(audit)
     private val gates = ConcurrentHashMap<UUID, Deferred<GateResult>>()
+
+    // ponytail: in memory and per node; a restart or another proxy forgets the bypass.
+    private val bypasses = ConcurrentHashMap<PlayerId, Instant>()
     private val deciders = ConcurrentHashMap<ChallengeId, ChannelId>()
     private val secondPrompts = ConcurrentHashMap<ChallengeId, DeliveryRef>()
     private val integrations = ConcurrentHashMap<String, AuthIntegration>()
@@ -422,6 +426,15 @@ class SentinelCore(
         }
         revoke(player, actor)
         auditAction(player, actor, "account.stolen", emptyMap())
+    }
+
+    /**
+     * Lets [player] in without a second factor until the window closes, for when every bot is
+     * down. Bans and freezes still apply; no session is issued.
+     */
+    suspend fun bypass(player: PlayerId, window: Duration, actor: String) {
+        bypasses[player] = clock.instant().plus(window)
+        auditAction(player, actor, "admin.bypass", mapOf("minutes" to window.toMinutes().toString()))
     }
 
     /** True when one of the player's links can confirm a login with a typed code. */

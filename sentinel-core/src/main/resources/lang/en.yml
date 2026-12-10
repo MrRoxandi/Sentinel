@@ -18,6 +18,7 @@ channel:
 
 command:
   player-only: "<prefix><red>This command can only be used in game."
+  console-only: "<prefix><red>This command can only be used from the server console."
   no-permission: "<prefix><red>You don't have permission to use this command."
   guild-not-allowed: "<prefix><red>Account changes are only allowed from the configured Discord servers."
   unknown-subcommand: "<prefix><red>Unknown subcommand <white><input></white>."
@@ -40,6 +41,7 @@ command:
     unban: "/sentinel unban <ip|cidr>"
     network: "ip or cidr"
     lang: "/2fa lang <en|ru>"
+    bypass: "sentinel bypass <player> <minutes 1-1440>"
   reload:
     done: "<prefix><green>Configuration reloaded. Applied: <white><applied></white>."
     restart-required: "<prefix><yellow>Restart required for: <white><pending></white>."
@@ -166,6 +168,7 @@ history:
     login.banned: "Banned"
     login.frozen: "Frozen"
     login.grant-failed: "Grant failed"
+    login.bypass: "Emergency bypass"
     sessions.revoked: "Sessions revoked"
 
 status:
@@ -206,6 +209,7 @@ admin:
   addons-none: "<prefix><gray>No addons are installed."
   freeze-done: "<prefix><green>Account <white><player></white> frozen."
   unfreeze-done: "<prefix><green>Account <white><player></white> unfrozen."
+  bypass-done: "<prefix><yellow><white><player></white> may log in without a second factor for <white><minutes></white> min. This is recorded in the audit log."
   stolen-done: "<prefix><green>Account <white><player></white> marked stolen: sessions revoked, network banned."
   roles-synced: "<prefix><green>Roles synced for <white><player></white>: <green>+<added></green> / <red>-<removed></red>."
   audit-header: "<prefix><gray>Recent events for <white><player></white>:"

@@ -272,6 +272,7 @@ class AdminCommand(private val plugin: SentinelVelocityPlugin) : SimpleCommand {
                     "freeze" -> freeze(source, args)
                     "unfreeze" -> unfreeze(source, args.getOrNull(1))
                     "stolen" -> stolen(source, args.getOrNull(1))
+                    "bypass" -> bypass(source, args)
                     else -> plugin.send(source, "command.unknown-subcommand", mapOf("input" to sub))
                 }
             }.warnOnFailure { "Command of ${(source as? Player)?.username ?: "console"} failed" }
@@ -416,6 +417,19 @@ class AdminCommand(private val plugin: SentinelVelocityPlugin) : SimpleCommand {
         plugin.send(source, "admin.stolen-done", mapOf("player" to target.name))
     }
 
+    private suspend fun bypass(source: CommandSource, args: Array<String>) {
+        if (source is Player) return plugin.send(source, "command.console-only")
+        val name = args.getOrNull(1)
+        val minutes = args.getOrNull(2)?.toLongOrNull()?.takeIf { it in 1..MAX_BYPASS_MINUTES }
+        if (name == null || minutes == null) {
+            return plugin.send(source, "command.invalid-usage", mapOf("usage" to plugin.plain(source, "command.usage.bypass")))
+        }
+        val target = plugin.core.playerByName(name)
+            ?: return plugin.send(source, "command.player-not-found", mapOf("player" to name))
+        plugin.core.bypass(PlayerId(target.player), java.time.Duration.ofMinutes(minutes), "console")
+        plugin.send(source, "admin.bypass-done", mapOf("player" to target.name, "minutes" to minutes.toString()))
+    }
+
     private fun addons(source: CommandSource) {
         plugin.send(source, "admin.addons-header", mapOf("count" to plugin.addons.size.toString()))
         if (plugin.addons.isEmpty()) return plugin.send(source, "admin.addons-none")
@@ -483,6 +497,10 @@ class AdminCommand(private val plugin: SentinelVelocityPlugin) : SimpleCommand {
 
     private fun sourceName(source: CommandSource): String =
         (source as? Player)?.username ?: "console"
+
+    private companion object {
+        const val MAX_BYPASS_MINUTES = 1440L
+    }
 }
 
 

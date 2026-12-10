@@ -51,6 +51,7 @@ class AuthInspectorTest {
         fourEyes: suspend (PlayerId) -> Boolean = { false },
         geo: GeoProvider? = null,
         linkingAvailable: Boolean = true,
+        bypassed: Boolean = false,
     ) = AuthInspector(
         accounts = accounts,
         links = links,
@@ -63,6 +64,7 @@ class AuthInspectorTest {
         fourEyes = fourEyes,
         geo = geo,
         linkingAvailable = { linkingAvailable },
+        bypassed = { bypassed },
     )
 
     private fun conn(brand: String? = "vanilla", targetServer: String? = null) = ConnectionInfo(
@@ -102,6 +104,12 @@ class AuthInspectorTest {
     fun `without any channel an unlinked player is let in instead of locked out`() = runBlocking {
         required = true
         assertEquals(CheckVerdict.NotRequired, inspector(linkingAvailable = false).inspect(conn()))
+    }
+
+    @Test
+    fun `a bypassed linked player skips the challenge`() = runBlocking {
+        links.add(player, ChannelId.DISCORD)
+        assertEquals(CheckVerdict.Bypassed, inspector(bypassed = true).inspect(conn()))
     }
 
     @Test

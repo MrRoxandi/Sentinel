@@ -83,6 +83,16 @@ class AuthReducerTest {
     }
 
     @Test
+    fun `a bypass releases the player without a session and audits it`() {
+        val c = conn()
+        val result = reducer.reduce(AuthState.Checking(c), AuthEvent.Checked(c, CheckVerdict.Bypassed))
+        assertEquals(AuthState.Verified::class, result.state::class)
+        assertTrue(result.effects.contains(Effect.Release(c)))
+        assertTrue(result.effects.none { it is Effect.GrantSession })
+        assertTrue(result.effects.any { it is Effect.Audit && it.action == "login.bypass" })
+    }
+
+    @Test
     fun `valid session releases and touches the session`() {
         val c = conn()
         val id = UUID.randomUUID()

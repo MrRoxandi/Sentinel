@@ -44,6 +44,8 @@ class AuthInspector(
     private val geo: GeoProvider? = null,
     /** False while no channel is loaded: nobody could link, so nobody is held (observation mode). */
     private val linkingAvailable: () -> Boolean = { true },
+    /** Emergency access granted from the console, see `sentinel bypass`. */
+    private val bypassed: (PlayerId) -> Boolean = { false },
 ) {
 
     suspend fun inspect(conn: ConnectionInfo): CheckVerdict {
@@ -63,6 +65,7 @@ class AuthInspector(
         }
 
         if (accounts.isFrozen(conn.playerId)) return CheckVerdict.Frozen(accounts.frozenReason(conn.playerId))
+        if (bypassed(conn.playerId)) return CheckVerdict.Bypassed
 
         val playerLinks = links.forPlayer(conn.playerId).filter { channelQualified(it.channel) }
         val accessRule = cfg.access.servers[conn.targetServer ?: "default"]

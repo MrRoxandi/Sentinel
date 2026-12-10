@@ -34,7 +34,9 @@ command:
     unban: "/sentinel unban <ip|cidr>"
     network: "ip или cidr"
     lang: "/2fa lang <en|ru>"
+    bypass: "sentinel bypass <игрок> <минуты 1-1440>"
   player-only: "<prefix><red>Эта команда доступна только в игре."
+  console-only: "<prefix><red>Эта команда доступна только из консоли сервера."
   no-permission: "<prefix><red>У вас нет прав на эту команду."
   unknown-subcommand: "<prefix><red>Неизвестная подкоманда <white><input></white>."
   invalid-usage: "<prefix><red>Использование: <white><usage></white>"
@@ -166,6 +168,7 @@ history:
     login.banned: "Забанен"
     login.frozen: "Заморожен"
     login.grant-failed: "Ошибка выдачи"
+    login.bypass: "Аварийный вход"
     sessions.revoked: "Сессии отозваны"
 
 status:
@@ -203,6 +206,7 @@ admin:
   addons-none: "<prefix><gray>Аддоны не установлены."
   freeze-done: "<prefix><green>Аккаунт <white><player></white> заморожен."
   unfreeze-done: "<prefix><green>Аккаунт <white><player></white> разморожен."
+  bypass-done: "<prefix><yellow><white><player></white> может войти без второго фактора в течение <white><minutes></white> мин. Это записано в журнал аудита."
   stolen-done: "<prefix><green>Аккаунт <white><player></white> помечен украденным: сессии отозваны, сеть забанена."
   roles-synced: "<prefix><green>Роли синхронизированы для <white><player></white>: <green>+<added></green> / <red>-<removed></red>."
   audit-header: "<prefix><gray>Последние события для <white><player></white>:"
