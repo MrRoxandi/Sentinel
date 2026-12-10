@@ -82,10 +82,11 @@ auth:
   timeout: "<prefix><red>The confirmation request expired. Reconnect to try again."
   unavailable: "<prefix><red>Sentinel is temporarily unavailable. Try again later."
   revoked: "<prefix><red>Your sessions were revoked. Reconnect to log in again."
-  no-channel: "<prefix><red>The request could not be delivered to any of your channels.<newline><gray>Open the bot, allow direct messages and reconnect."
+  no-channel: "<prefix><red>The request could not be delivered to any of your channels.<newline><gray>Open the bot, allow direct messages and reconnect. If the messenger is blocked in your region, link a second channel once you are back in."
   grant-failed: "<prefix><red>Could not save the session. Please try again."
 
 waiting:
+  channel-unavailable: "<prefix><yellow><white><channels></white> could not be reached; the request went to your other channels."
   code-hint: "<prefix><gray>You can also type <white>/2fa code 123456</white> from your authenticator app."
   code-accepted: "<prefix><green>Code accepted."
   code-invalid: "<prefix><red>Wrong or already used code."

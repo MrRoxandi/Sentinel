@@ -54,7 +54,7 @@ whole of `messengers.yml` and `lang/`.
 | `challenge-when.new-client-brand` | `false` | Ask when the client brand changed. |
 | `challenge-when.new-country` | `false` | Ask when the [country](../features/geoip.md) changed. |
 | `failure-policy.storage` | `deny` | Database unreachable: `deny` or `allow`. |
-| `failure-policy.messengers` | `session-only` | No card could be delivered: `deny`, `session-only` or `allow`. A valid session never needs a card. |
+| `failure-policy.messengers` | `session-only` | No card could be delivered: `deny`, `session-only` or `allow`. A valid session never needs a card. A card goes to every linked channel at once; a channel that throws is retried twice (after 1 s and 3 s), and the player is told which channel could not be reached. |
 | `four-eyes.groups` | `[]` | Groups whose logins also need a [second admin](../features/four-eyes.md). |
 
 ## sessions

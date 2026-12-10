@@ -387,7 +387,7 @@ class SentinelCore(
                 return ResendResult.Cooldown((cooldown - elapsed).seconds.coerceAtLeast(1))
             }
         }
-        if (!promptService.send(state.challenge)) return ResendResult.NoChallenge
+        if (!promptService.send(state.challenge).reachable) return ResendResult.NoChallenge
         lastResend[player] = now
         return ResendResult.Sent
     }
@@ -631,13 +631,21 @@ class SentinelCore(
         is Effect.SendPrompts -> {
             metrics.inc("sentinel_challenges_total")
             val started = System.nanoTime()
-            val sent = promptService.send(effect.challenge)
+            val report = promptService.send(effect.challenge)
             metrics.observe("sentinel_prompt_delivery_millis", (System.nanoTime() - started) / 1_000_000)
-            if (sent && promptService.acceptsCode(player)) {
+            report.failed.forEach { metrics.inc("sentinel_prompt_failures_total") }
+            if (report.reachable) {
                 val conn = effect.challenge.connection
-                platform.tell(conn, messages.render(accounts.get(player)?.locale ?: conn.clientLocale, "waiting.code-hint"))
+                val locale = accounts.get(player)?.locale ?: conn.clientLocale
+                if (report.failed.isNotEmpty()) {
+                    val names = report.failed.joinToString(", ") { id ->
+                        messages.plain(locale, "channel.${id.value}").takeUnless { it == "channel.${id.value}" } ?: id.value
+                    }
+                    platform.tell(conn, messages.render(locale, "waiting.channel-unavailable", mapOf("channels" to names)))
+                }
+                if (promptService.acceptsCode(player)) platform.tell(conn, messages.render(locale, "waiting.code-hint"))
             }
-            if (sent) null else AuthEvent.PromptsFailed(effect.challenge.id)
+            if (report.reachable) null else AuthEvent.PromptsFailed(effect.challenge.id)
         }
 
         is Effect.ClosePrompts -> {

@@ -22,6 +22,7 @@ curl http://127.0.0.1:9100/metrics
 | `sentinel_active_players` | gauge | Player actors currently tracked by the node |
 | `sentinel_challenges_total` | counter | Login cards sent to messengers |
 | `sentinel_prompt_delivery_millis` | summary | Time spent handing a card to the channels |
+| `sentinel_prompt_failures_total` | counter | Linked channels that got no card after all retries |
 | `sentinel_decisions_<outcome>_total` | counter | Player decisions: `approved`, `denied`, `banned`, `expired`, `cancelled`, `disconnected` |
 | `sentinel_sessions_granted_total` | counter | Sessions actually written to storage |
 | `sentinel_login_confirm_millis` | summary | Time from the card being created until the session is granted |
