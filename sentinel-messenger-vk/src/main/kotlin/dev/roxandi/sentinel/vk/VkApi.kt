@@ -44,11 +44,9 @@ class VkApi(
 
     suspend fun getLongPollServer(): VkLongPollServer {
         val response = call("groups.getLongPollServer", mapOf("group_id" to groupId.toString())).jsonObject
-        return VkLongPollServer(
-            server = response["server"]!!.jsonPrimitive.content,
-            key = response["key"]!!.jsonPrimitive.content,
-            ts = response["ts"]!!.jsonPrimitive.content,
-        )
+        fun field(name: String) = response[name]?.jsonPrimitive?.content
+            ?: throw VkException("groups.getLongPollServer returned no $name")
+        return VkLongPollServer(server = field("server"), key = field("key"), ts = field("ts"))
     }
 
     suspend fun poll(server: VkLongPollServer, waitSeconds: Int = 25): VkLongPollResponse {

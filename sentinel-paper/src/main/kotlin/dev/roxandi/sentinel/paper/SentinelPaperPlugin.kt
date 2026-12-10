@@ -109,8 +109,8 @@ class SentinelPaperPlugin : JavaPlugin() {
             loaded.problems.forEach { logger.severe("  $it") }
             return
         }
-        configRef.set(loaded.config!!)
-        val cfg = config()
+        val cfg = loaded.config ?: return
+        configRef.set(cfg)
         Log.debugEnabled = cfg.debug
 
         val store = try {
@@ -251,9 +251,10 @@ class SentinelPaperPlugin : JavaPlugin() {
 
     suspend fun reload(): List<ConfigProblem>? {
         val result = withContext(Dispatchers.IO) { configLoader.load() }
-        if (!result.ok) return result.problems
-        configRef.set(result.config!!)
-        Log.debugEnabled = result.config!!.debug
+        val config = result.config
+        if (!result.ok || config == null) return result.problems
+        configRef.set(config)
+        Log.debugEnabled = config.debug
         Log.info("Configuration reloaded")
         return null
     }

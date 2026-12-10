@@ -176,11 +176,13 @@ class RoleSync(
         val left = expression.substringBefore(operator).trim()
         val right = expression.substringAfter(operator).trim()
         val actual = facts.placeholder(player, left)?.trim() ?: return false
+        // A non-numeric side never matches an ordering operator instead of failing the sync.
+        val order = actual.toDoubleOrNull()?.let { a -> right.toDoubleOrNull()?.let { b -> a.compareTo(b) } }
         return when (operator) {
-            ">=" -> actual.toDoubleOrNull()?.let { it >= right.toDoubleOrNull()!! } == true
-            "<=" -> actual.toDoubleOrNull()?.let { it <= right.toDoubleOrNull()!! } == true
-            ">" -> actual.toDoubleOrNull()?.let { it > right.toDoubleOrNull()!! } == true
-            "<" -> actual.toDoubleOrNull()?.let { it < right.toDoubleOrNull()!! } == true
+            ">=" -> order != null && order >= 0
+            "<=" -> order != null && order <= 0
+            ">" -> order != null && order > 0
+            "<" -> order != null && order < 0
             "==" -> actual == right
             "!=" -> actual != right
             else -> false

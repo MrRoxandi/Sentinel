@@ -112,10 +112,10 @@ class ConfigLoader(
                 problems += ConfigProblem("storage.type", "unknown type '$type'")
             }
             val rawPassword = string("storage.password", default.password)
+            val name = ENV.matchEntire(rawPassword)?.groupValues?.get(1)
             val password = when {
                 rawPassword.isBlank() -> ""
-                ENV.matches(rawPassword) -> {
-                    val name = ENV.matchEntire(rawPassword)!!.groupValues[1]
+                name != null -> {
                     env(name) ?: run {
                         // The default file ships a placeholder; a single-server sqlite install has no password.
                         if (parsed != null && parsed != StorageType.SQLITE && parsed != StorageType.H2) {

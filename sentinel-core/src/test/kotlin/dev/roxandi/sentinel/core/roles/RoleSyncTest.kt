@@ -143,6 +143,14 @@ class RoleSyncTest {
         assertEquals(listOf("Roxandi"), gateway.nicknames)
     }
 
+    @Test
+    fun `an ordering placeholder with a non-numeric side does not match`() = runBlocking {
+        facts.placeholderValue = "10"
+        val config = { rule: String -> RolesConfig(rules = listOf(RoleRule(RoleCondition.Placeholder(rule), listOf(role)))) }
+        assertEquals(0, RoleSync({ config("%level% > abc") }, facts, gateway, grants, clock).reconcile(player).added)
+        assertEquals(1, RoleSync({ config("%level% >= 5") }, facts, gateway, grants, clock).reconcile(player).added)
+    }
+
     private inner class FakeFacts : PlayerFacts {
         var discordIdValue: String? = "42"
         val groups = mutableSetOf<String>()
@@ -153,7 +161,8 @@ class RoleSyncTest {
         override suspend fun inGroup(player: PlayerId, group: String) = group in groups
         override suspend fun hasPermission(player: PlayerId, node: String) = false
         override suspend fun lastLogin(player: PlayerId): Instant = clock.instant()
-        override suspend fun placeholder(player: PlayerId, expression: String): String? = null
+        var placeholderValue: String? = null
+        override suspend fun placeholder(player: PlayerId, expression: String): String? = placeholderValue
         override suspend fun minecraftName(player: PlayerId) = "Roxandi"
         override suspend fun discordName(player: PlayerId) = "roxandi"
         override suspend fun addGroup(player: PlayerId, group: String): Boolean {

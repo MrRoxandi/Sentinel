@@ -77,7 +77,7 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
                         ?.deepLink?.invoke(code)
                         ?.let { plugin.send(sender, "link.open", mapOf("url" to it)) }
                 } else {
-                    when (val result = plugin.core.completeLinkFromGame(PlayerId(player.uniqueId), player.name, arg!!)) {
+                    when (val result = plugin.core.completeLinkFromGame(PlayerId(player.uniqueId), player.name, arg)) {
                         is LinkResult.Linked -> {
                             plugin.send(
                                 sender,

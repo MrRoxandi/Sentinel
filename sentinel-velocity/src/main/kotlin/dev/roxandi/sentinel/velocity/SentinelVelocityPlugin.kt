@@ -143,8 +143,8 @@ class SentinelVelocityPlugin @Inject constructor(
             loaded.problems.forEach { logger.error("  {}", it.toString()) }
             return
         }
-        configRef.set(loaded.config!!)
-        val cfg = config()
+        val cfg = loaded.config ?: return
+        configRef.set(cfg)
         Log.debugEnabled = cfg.debug
 
         val store = try {
@@ -356,10 +356,11 @@ class SentinelVelocityPlugin @Inject constructor(
     suspend fun reload(): List<ConfigProblem>? {
         val result = withContext(Dispatchers.IO) { configLoader.load() }
         val roles = withContext(Dispatchers.IO) { RolesConfigLoader(dataDir).load() }
-        if (!result.ok) return result.problems
+        val config = result.config
+        if (!result.ok || config == null) return result.problems
         if (!roles.ok) return roles.problems
-        configRef.set(result.config!!)
-        Log.debugEnabled = result.config!!.debug
+        configRef.set(config)
+        Log.debugEnabled = config.debug
         rolesRef.set(roles.config)
         logger.info("Configuration reloaded")
         return null
