@@ -115,6 +115,9 @@ metrics:
   bind: 127.0.0.1
   port: 9100
   path: /metrics
+  # Anonymous server count on bstats.org (Java, platform and Sentinel versions, storage type).
+  # false turns it off; plugins/bStats/config.yml turns it off for every plugin.
+  bstats: true
 
 # Which channels exist and in what order they are offered in /link.
 channels:

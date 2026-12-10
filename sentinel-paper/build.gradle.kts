@@ -20,6 +20,7 @@ dependencies {
     implementation(libs.cloud.paper)
     implementation(libs.mccoroutine.bukkit.api)
     implementation(libs.mccoroutine.bukkit.core)
+    implementation(libs.bstats.bukkit)
 }
 
 // On a case-insensitive file system the thin jar would otherwise overwrite the shaded one.
@@ -33,6 +34,7 @@ tasks.shadowJar {
 
     relocate("com.github.shynixn.mccoroutine", "dev.roxandi.sentinel.libs.mccoroutine")
     relocate("org.incendo.cloud", "dev.roxandi.sentinel.libs.cloud")
+    relocate("org.bstats", "dev.roxandi.sentinel.libs.bstats")
 
 
 }

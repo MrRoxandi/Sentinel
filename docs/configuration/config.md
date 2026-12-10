@@ -128,6 +128,7 @@ See [metrics](../features/metrics.md).
 | `bind` | `127.0.0.1` |
 | `port` | `9100` |
 | `path` | `/metrics` |
+| `bstats` | `true` |
 
 ## channels
 

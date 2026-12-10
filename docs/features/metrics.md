@@ -38,3 +38,16 @@ Prometheus scrape target.
 - A failure to bind the port is logged and does not disable the plugin.
 - `sentinel_decisions_*` counts the card outcome; `sentinel_sessions_granted_total` can be
   lower when the account epoch changed between the decision and the grant.
+
+## bStats
+
+Independently of the Prometheus endpoint, Sentinel reports an anonymous server count to
+[bStats](https://bstats.org): Java, platform and Sentinel versions, player count and the
+storage type. Nothing about players, accounts or links is sent. Turn it off with
+
+```yaml
+metrics:
+  bstats: false
+```
+
+in `config.yml` (restart), or for every plugin in `plugins/bStats/config.yml`.

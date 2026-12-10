@@ -188,6 +188,13 @@ class SentinelPaperPlugin : JavaPlugin() {
                 MetricsServer(core.metrics, cfg.metrics.bind, cfg.metrics.port, cfg.metrics.path)
             }.onFailure { logger.warning("Metrics endpoint failed to start: ${it.message}") }.getOrNull()
         }
+        if (cfg.metrics.bstats && BSTATS_ID != 0) {
+            runCatching {
+                org.bstats.bukkit.Metrics(this, BSTATS_ID).addCustomChart(
+                    org.bstats.charts.SimplePie("storage") { cfg.storage.type.name.lowercase() },
+                )
+            }
+        }
         core.installApi()
         AuthMeBridge.detect(this)?.let {
             core.registerIntegration(it)
@@ -320,11 +327,5 @@ class SentinelPaperPlugin : JavaPlugin() {
 
 }
 
-
-
-
-
-
-
-
-
+/** bstats.org plugin id of Sentinel-Paper; 0 until the plugin is registered there, which keeps bStats off. */
+private const val BSTATS_ID = 0

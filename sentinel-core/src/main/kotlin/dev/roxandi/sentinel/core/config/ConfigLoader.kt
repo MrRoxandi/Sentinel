@@ -106,6 +106,7 @@ class ConfigLoader(
                     bind = string("metrics.bind", defaults.metrics.bind),
                     port = int("metrics.port", defaults.metrics.port),
                     path = string("metrics.path", defaults.metrics.path),
+                    bstats = bool("metrics.bstats", defaults.metrics.bstats),
                 ),
                 channels = channels(defaults.channels),
                 access = access(defaults.access),

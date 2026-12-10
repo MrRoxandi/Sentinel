@@ -124,6 +124,8 @@ data class MetricsConfig(
     val bind: String = "127.0.0.1",
     val port: Int = 9100,
     val path: String = "/metrics",
+    /** Anonymous public server count on bstats.org. */
+    val bstats: Boolean = true,
 )
 
 enum class RequiredCapability {
