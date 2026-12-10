@@ -5,6 +5,7 @@ Sentinel is a second factor for Minecraft logins on Velocity and Paper.
 ## Getting started
 
 - [Installation](getting-started/installation.md) - requirements, first start, bots, first link.
+- [Supported versions](getting-started/compatibility.md) - platforms, Java, plugins and databases, tested or expected.
 
 ## Configuration
 
