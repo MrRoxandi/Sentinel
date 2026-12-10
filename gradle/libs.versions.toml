@@ -20,6 +20,7 @@ placeholderapi = "2.12.3"
 bstats = "3.2.1"
 maxmind = "4.3.0"
 junit = "6.1.3"
+testcontainers = "2.0.5"
 shadow = "9.6.1"
 
 # Platform APIs and integrations
@@ -72,6 +73,8 @@ mccoroutine-bukkit-core = { module = "com.github.shynixn.mccoroutine:mccoroutine
 
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junit" }
+testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql", version.ref = "testcontainers" }
+testcontainers-mariadb = { module = "org.testcontainers:testcontainers-mariadb", version.ref = "testcontainers" }
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }

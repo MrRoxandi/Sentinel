@@ -417,5 +417,8 @@ localization:
 ## Testing
 
 The reducer is pure, so the whole state machine is tested without a server, database or
-messenger. Storage is covered by integration tests on SQLite and H2. Every locale file must
-contain all keys of `en.yml`; a test enforces it.
+messenger. Storage is covered by integration tests on SQLite and H2, and on PostgreSQL and
+MariaDB in Testcontainers: the repository flow, concurrent migrations behind the advisory
+lock and `DatabaseCopy` from SQLite. Without Docker the container tests are skipped. CI runs
+`./gradlew build` on JDK 21 and 25. Every locale file must contain all keys of `en.yml`; a
+test enforces it.

@@ -41,6 +41,8 @@ class Migrator(
                         it[appliedAt] = clock.millis()
                     }
                 }
+                // Commit while still holding the lock, or the next node reads the old version.
+                commit()
             } finally {
                 advisoryUnlock()
             }

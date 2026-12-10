@@ -24,11 +24,15 @@ All notable changes to Sentinel are documented here. The format follows
 - bStats server count, off with `metrics.bstats: false`.
 - Reproducible jars and SHA-256 sums in releases.
 - Security policy, threat model, supported versions, Russian README, issue templates.
+- Storage tests on real PostgreSQL and MariaDB servers (Testcontainers); CI builds on JDK 21
+  and 25.
 
 ### Fixed
 
 - A config.yml without `authentication.failure-policy.messengers` failed to load.
 - A role condition comparing a placeholder with a non-numeric value aborted the role sync.
+- Migrations on PostgreSQL and MariaDB released the schema lock before committing, so a
+  second node starting at the same time could apply them again.
 
 ## [2.1.0] - 2026-12-08
 

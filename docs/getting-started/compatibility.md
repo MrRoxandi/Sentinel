@@ -43,5 +43,6 @@ known incompatibility exists, but nobody has confirmed it yet; please report wha
 | --- | --- |
 | SQLite (default) | Tested, also by the automated tests |
 | H2 | Tested by the automated tests |
-| MariaDB 10.6+ / MySQL 8+ | Expected |
-| PostgreSQL 13+ | Expected |
+| MariaDB 10.6+ | Tested by the automated tests (`mariadb:11.8`) |
+| MySQL 8+ | Expected |
+| PostgreSQL 13+ | Tested by the automated tests (`postgres:18-alpine`) |
