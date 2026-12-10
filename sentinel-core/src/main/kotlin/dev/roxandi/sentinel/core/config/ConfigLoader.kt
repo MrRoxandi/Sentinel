@@ -242,7 +242,7 @@ class ConfigLoader(
         }
 
         private fun failurePolicy(path: String, default: FailurePolicy): FailurePolicy =
-            when (val value = string(path, default.name.lowercase())) {
+            when (val value = string(path, default.name.lowercase().replace('_', '-'))) {
                 "allow" -> FailurePolicy.ALLOW
                 "deny" -> FailurePolicy.DENY
                 "session-only" -> FailurePolicy.SESSION_ONLY
