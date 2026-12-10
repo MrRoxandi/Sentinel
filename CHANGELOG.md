@@ -38,6 +38,8 @@ All notable changes to Sentinel are documented here. The format follows
 - A role condition comparing a placeholder with a non-numeric value aborted the role sync.
 - Migrations on PostgreSQL and MariaDB released the schema lock before committing, so a
   second node starting at the same time could apply them again.
+- On MariaDB and MySQL a node that waited 30 s for the schema lock migrated without it; it
+  now stops with an error instead.
 
 ## [2.1.0] - 2026-12-08
 
