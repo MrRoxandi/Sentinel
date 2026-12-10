@@ -57,6 +57,8 @@ import dev.roxandi.sentinel.storage.RoleGrantRepository
 import dev.roxandi.sentinel.storage.SentinelDatabase
 import dev.roxandi.sentinel.storage.SessionRepository
 import dev.roxandi.sentinel.telegram.TelegramChannel
+import dev.roxandi.sentinel.velocity.event.SentinelLoginApprovedEvent
+import dev.roxandi.sentinel.velocity.event.SentinelLoginDeniedEvent
 import dev.roxandi.sentinel.vk.VkChannel
 import java.nio.file.Path
 import java.time.Clock
@@ -307,6 +309,19 @@ class SentinelVelocityPlugin @Inject constructor(
             }
             scope.launch { core.closeStalePrompts() }
             logger.info("Sentinel started in cluster mode: node={}", cfg.cluster.nodeId)
+        }
+        scope.launch {
+            core.sentinelEvents.collect { event ->
+                when (event) {
+                    is SentinelEvent.LoginApproved ->
+                        proxy.eventManager.fireAndForget(SentinelLoginApprovedEvent(event.player, event.via.value))
+
+                    is SentinelEvent.LoginDenied ->
+                        proxy.eventManager.fireAndForget(SentinelLoginDeniedEvent(event.player, event.via.value, event.banned))
+
+                    else -> Unit
+                }
+            }
         }
         scope.launch {
             core.sentinelEvents.collect { event ->

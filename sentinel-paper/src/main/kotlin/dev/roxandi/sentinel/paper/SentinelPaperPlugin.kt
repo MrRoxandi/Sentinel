@@ -38,6 +38,9 @@ import dev.roxandi.sentinel.storage.PromptRepository
 import dev.roxandi.sentinel.storage.RecoveryCodeRepository
 import dev.roxandi.sentinel.storage.SentinelDatabase
 import dev.roxandi.sentinel.storage.SessionRepository
+import dev.roxandi.sentinel.api.SentinelEvent
+import dev.roxandi.sentinel.paper.event.SentinelLoginApprovedEvent
+import dev.roxandi.sentinel.paper.event.SentinelLoginDeniedEvent
 import dev.roxandi.sentinel.telegram.TelegramChannel
 import dev.roxandi.sentinel.vk.VkChannel
 import java.time.Clock
@@ -221,6 +224,19 @@ class SentinelPaperPlugin : JavaPlugin() {
                 }
             }
             scope.launch { core.closeStalePrompts() }
+        }
+        scope.launch {
+            core.sentinelEvents.collect { event ->
+                when (event) {
+                    is SentinelEvent.LoginApproved ->
+                        server.pluginManager.callEvent(SentinelLoginApprovedEvent(event.player, event.via.value))
+
+                    is SentinelEvent.LoginDenied ->
+                        server.pluginManager.callEvent(SentinelLoginDeniedEvent(event.player, event.via.value, event.banned))
+
+                    else -> Unit
+                }
+            }
         }
         scope.launch {
             while (scope.isActive) {
