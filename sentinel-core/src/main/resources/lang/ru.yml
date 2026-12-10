@@ -133,6 +133,13 @@ prompt:
   second-denied: "Отклонено вторым админом"
   decided-elsewhere: "Уже решено в другом канале"
 
+notice:
+  title: "Вход с нового адреса"
+  time: "Время"
+  not-me: "Это был не я"
+  frozen: "Аккаунт заморожен, все сессии завершены. Смените пароль, затем разморозьте его командой /unfreeze."
+  freeze-reason: "Вход отмечен как чужой через <channel>"
+
 session:
   trusted: "доверенное"
   device: "устройство"
@@ -172,6 +179,7 @@ history:
     login.grant-failed: "Ошибка выдачи"
     login.bypass: "Аварийный вход"
     sessions.revoked: "Сессии отозваны"
+    account.frozen: "Аккаунт заморожен"
 
 status:
   header: "<prefix><gray>Статус 2FA для <white><player></white>"

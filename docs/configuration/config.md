@@ -88,6 +88,7 @@ An approval issues a session so the same network is not asked again.
 | `ipv4-prefix` | `32` | 8-32. `32` is one address, `24` suits changing home addresses. |
 | `ipv6-prefix` | `64` | 16-128. |
 | `max-per-account` | `10` | Oldest sessions are dropped beyond this. |
+| `notify-new-address` | `true` | A login through a session from an address other than its last one sends a [login notice](../features/login-notices.md) with an "It wasn't me" button. The login is not delayed. |
 
 ## linking
 

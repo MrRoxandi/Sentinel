@@ -84,6 +84,9 @@ sessions:
   ipv4-prefix: 32
   ipv6-prefix: 64
   max-per-account: 10
+  # A login through a session from an address other than its last one sends a notice
+  # with an "It wasn't me" button to the linked messengers. No login waits for it.
+  notify-new-address: true
 
 linking:
   code-length: 8

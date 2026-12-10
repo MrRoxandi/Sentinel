@@ -65,6 +65,18 @@ class ConfigLoaderTest {
     }
 
     @Test
+    fun `new address notices are on by default and can be turned off`() {
+        assertTrue(SentinelConfig().sessions.notifyNewAddress)
+        write(
+            """
+            sessions:
+              notify-new-address: false
+            """.trimIndent(),
+        )
+        assertFalse(ConfigLoader(dir).load().config!!.sessions.notifyNewAddress)
+    }
+
+    @Test
     fun `an unknown preset is reported`() {
         write("preset: huge")
         assertTrue(ConfigLoader(dir).load().problems.any { it.path == "preset" })

@@ -48,6 +48,7 @@ object Sessions : Table("sentinel_sessions") {
     val createdAt = long("created_at")
     val lastSeenAt = long("last_seen_at")
     val expiresAt = long("expires_at").index()
+    val lastAddress = varchar("last_address", 64).nullable()
 
     override val primaryKey = PrimaryKey(id)
 

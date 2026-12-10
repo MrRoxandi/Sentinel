@@ -85,6 +85,19 @@ class VkApi(
         call("messages.edit", params)
     }
 
+    /** Callback events only carry the per-conversation id of the message they came from. */
+    suspend fun editConversationMessage(peerId: Long, conversationMessageId: Long, text: String, keyboard: JsonObject) {
+        call(
+            "messages.edit",
+            mapOf(
+                "peer_id" to peerId.toString(),
+                "conversation_message_id" to conversationMessageId.toString(),
+                "message" to text,
+                "keyboard" to keyboard.toString(),
+            ),
+        )
+    }
+
     suspend fun answerEvent(eventId: String, userId: Long, peerId: Long) {
         call(
             "messages.sendMessageEventAnswer",

@@ -24,6 +24,9 @@ All notable changes to Sentinel are documented here. The format follows
 - bStats server count, off with `metrics.bstats: false`.
 - Reproducible jars and SHA-256 sums in releases.
 - Security policy, threat model, supported versions, Russian README, issue templates.
+- Login notices: a login through a session from an address it was not last used from
+  sends a silent notice to the linked messengers, with an "It wasn't me" button that
+  freezes the account (`sessions.notify-new-address`, schema v7).
 
 ### Fixed
 

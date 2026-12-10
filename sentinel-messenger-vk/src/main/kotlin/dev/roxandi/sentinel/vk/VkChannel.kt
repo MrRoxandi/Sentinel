@@ -8,6 +8,7 @@ import dev.roxandi.sentinel.api.ChannelId
 import dev.roxandi.sentinel.api.ChallengeId
 import dev.roxandi.sentinel.api.Decision
 import dev.roxandi.sentinel.api.DeliveryRef
+import dev.roxandi.sentinel.api.LoginNotice
 import dev.roxandi.sentinel.api.LoginPrompt
 import dev.roxandi.sentinel.api.PromptOutcome
 import dev.roxandi.sentinel.api.channel.AuthChannel
@@ -97,6 +98,22 @@ class VkChannel(
         val peer = parts.getOrNull(0)?.toLongOrNull() ?: return
         val message = parts.getOrNull(1)?.toLongOrNull() ?: return
         api.editMessage(peer, message, render(prompt, outcome), VkApi.emptyKeyboard())
+    }
+
+    override suspend fun deliverNotice(to: ChannelAccount, notice: LoginNotice) {
+        val peer = to.id.toLongOrNull() ?: return
+        val locale = notice.locale.language
+        val text = buildString {
+            appendLine(messages.plain(locale, "notice.title"))
+            appendLine("${messages.plain(locale, "prompt.player")}: ${notice.player.name}")
+            appendLine("${messages.plain(locale, "prompt.address")}: ${notice.maskedAddress}")
+            notice.geo?.let { appendLine("${messages.plain(locale, "prompt.geo")}: $it") }
+            notice.server?.let { appendLine("${messages.plain(locale, "prompt.server")}: $it") }
+            notice.client?.let { appendLine("${messages.plain(locale, "prompt.client")}: $it") }
+            appendLine("${messages.plain(locale, "notice.time")}: ${notice.at}")
+        }
+        val button = messages.plain(locale, "notice.not-me") to VkApi.payload(NOT_ME, notice.player.player.toString())
+        api.sendMessage(peer, text, VkApi.keyboard(listOf(listOf(button))))
     }
 
     override suspend fun notify(to: ChannelAccount, message: ChannelMessage) {
@@ -192,9 +209,24 @@ class VkChannel(
         val payload = event["payload"]?.jsonObject ?: return
         val action = payload["a"]?.jsonPrimitive?.contentOrNull ?: return
         val challenge = payload["c"]?.jsonPrimitive?.contentOrNull ?: return
+        if (action == NOT_ME) {
+            val message = event["conversation_message_id"]?.jsonPrimitive?.longOrNull
+            return reportNotMe(ctx, userId, peer, message, challenge)
+        }
         val decision = decisionOf(action) ?: return
         val challengeId = runCatching { ChallengeId(UUID.fromString(challenge)) }.getOrNull() ?: return
         ctx.submitDecision(challengeId, ChannelAccount(id, userId.toString()), decision)
+    }
+
+    /** "It wasn't me": the core checks the link and freezes; the notice loses its button. */
+    private suspend fun reportNotMe(ctx: ChannelContext, userId: Long, peer: Long, message: Long?, player: String) {
+        val uuid = runCatching { UUID.fromString(player) }.getOrNull() ?: return
+        if (!ctx.reportUnrecognizedLogin(uuid, ChannelAccount(id, userId.toString()))) {
+            return reply(peer, messages.plain(null, "prompt.invalid"))
+        }
+        val text = messages.plain(null, "notice.frozen")
+        if (message == null) return reply(peer, text)
+        api.editConversationMessage(peer, message, text, VkApi.emptyKeyboard())
     }
 
     private suspend fun sessions(ctx: ChannelContext, account: ChannelAccount, peer: Long) {
@@ -374,6 +406,11 @@ class VkChannel(
         Decision.APPROVE_AND_TRUST -> "t"
         Decision.DENY -> "d"
         Decision.BAN -> "b"
+    }
+
+    private companion object {
+        /** Payload action of "It wasn't me"; its "c" carries the player UUID, not a challenge. */
+        const val NOT_ME = "x"
     }
 }
 

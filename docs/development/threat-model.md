@@ -39,7 +39,7 @@ enter, by asking a messenger account or an authenticator app the player linked e
 | --- | --- | --- |
 | Minecraft UUID, last name, chosen language | `sentinel_accounts` | |
 | Messenger account id and display name per link | `sentinel_links` | Needed to send cards. |
-| Session network, client brand, country, times | `sentinel_sessions` | The network is the address prefix from `sessions.ipv4-prefix`; with the default `32` that is the full IPv4 address. |
+| Session network, last address, client brand, country, times | `sentinel_sessions` | The network is the address prefix from `sessions.ipv4-prefix`; with the default `32` that is the full IPv4 address. The last address is the full address of the last login through the session, kept for [login notices](../features/login-notices.md) and deleted with the session. |
 | Banned networks with reason and author | `sentinel_bans` | |
 | Audit events | `sentinel_audit` | Addresses are masked (`203.0.113.x`). Pruned after `audit.retention` (90 days). |
 | Link and recovery codes | `sentinel_link_codes`, `sentinel_recovery_codes` | SHA-256 hashes only. |

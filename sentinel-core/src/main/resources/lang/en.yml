@@ -133,6 +133,14 @@ prompt:
   second-denied: "Denied by a second admin"
   decided-elsewhere: "Already decided in another channel"
 
+# Sent when a session lets a player in from a new address; nothing waits for an answer.
+notice:
+  title: "Login from a new address"
+  time: "Time"
+  not-me: "It wasn't me"
+  frozen: "The account is frozen and every session has ended. Change your password, then unfreeze it with /unfreeze."
+  freeze-reason: "Login reported as not yours via <channel>"
+
 session:
   header: "<prefix><gray>Active sessions: <white><count></white>"
   trusted: "trusted"
@@ -172,6 +180,7 @@ history:
     login.grant-failed: "Grant failed"
     login.bypass: "Emergency bypass"
     sessions.revoked: "Sessions revoked"
+    account.frozen: "Account frozen"
 
 status:
   header: "<prefix><gray>2FA status for <white><player></white>"

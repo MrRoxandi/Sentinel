@@ -70,7 +70,7 @@ class Migrator(
     )
 
     private companion object {
-        const val LATEST = 6
+        const val LATEST = 7
         const val LOCK_ID = 7331L
 
         val MIGRATIONS = listOf(
@@ -90,6 +90,9 @@ class Migrator(
                 SchemaUtils.create(PendingApprovals)
             },
             Migration(6, "session country") {
+                SchemaUtils.createMissingTablesAndColumns(Sessions)
+            },
+            Migration(7, "session last address") {
                 SchemaUtils.createMissingTablesAndColumns(Sessions)
             },
         )
