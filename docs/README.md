@@ -33,4 +33,5 @@ Sentinel is a second factor for Minecraft logins on Velocity and Paper.
 ## Development
 
 - [Design](development/design.md) - architecture, login flow, state machine, storage.
+- [Threat model](development/threat-model.md) - what Sentinel protects against, what it stores.
 - [Addons](development/addons.md) - writing channels and auth integrations, the test kit.
