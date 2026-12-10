@@ -403,6 +403,21 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
                 )
             }
 
+            "migrate" -> plugin.scope.launch {
+                if (sender is Player) return@launch plugin.send(sender, "command.console-only")
+                val type = dev.roxandi.sentinel.core.config.StorageType.entries
+                    .firstOrNull { it.name.equals(args.getOrNull(1), ignoreCase = true) }
+                    ?: return@launch plugin.send(sender, "command.invalid-usage", mapOf("usage" to plugin.plain(sender, "command.usage.migrate")))
+                val name = type.name.lowercase()
+                plugin.send(sender, "admin.migrate-started", mapOf("type" to name))
+                runCatching { plugin.migrateTo(type) }
+                    .onSuccess { plugin.send(sender, "admin.migrate-done", mapOf("type" to name, "count" to it.toString())) }
+                    .onFailure {
+                        Log.error("Database copy to $name failed", it)
+                        plugin.send(sender, "admin.migrate-failed", mapOf("reason" to (it.message ?: it::class.simpleName.orEmpty())))
+                    }
+            }
+
             "roles" -> plugin.send(sender, "command.internal-error")
             else -> plugin.send(sender, "command.unknown-subcommand", mapOf("input" to sub))
         }
@@ -415,7 +430,7 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
         args: Array<String>,
     ): List<String> = when (command.name.lowercase()) {
         "sentinel" -> if (args.size == 1) {
-            listOf("reload", "debug", "status", "doctor", "revoke", "info", "ban", "unban", "bans", "audit", "freeze", "unfreeze", "stolen", "bypass")
+            listOf("reload", "debug", "status", "doctor", "revoke", "info", "ban", "unban", "bans", "audit", "freeze", "unfreeze", "stolen", "bypass", "migrate")
                 .filter { it.startsWith(args[0].lowercase()) }
         } else {
             emptyList()

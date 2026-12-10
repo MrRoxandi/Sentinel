@@ -66,6 +66,20 @@ a hint how to fix it:
 
 Paste its output into bug reports.
 
+### Moving to another database
+
+To move from SQLite to MariaDB or PostgreSQL when a server grows into a network (or back):
+
+1. In `config.yml` keep `storage.type` as it is and fill in the target's `host`, `port`,
+   `database`, `username` and `password` (or `file` for SQLite and H2).
+2. Run in the **server console**: `sentinel migrate <sqlite|h2|mariadb|mysql|postgresql>`.
+   Sentinel creates the schema in the target and copies every account, link, session, ban,
+   audit entry and addon record. A target that already has Sentinel accounts is refused.
+3. Set `storage.type` to the new type and restart.
+
+The current database is only read, so a failed copy changes nothing. Run it while few players
+join: logins during the copy are not carried over.
+
 ### Emergency access
 
 When every bot is down and an administrator cannot confirm their own login, run in the

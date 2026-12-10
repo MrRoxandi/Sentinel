@@ -33,7 +33,9 @@ import dev.roxandi.sentinel.storage.ApprovalRepository
 import dev.roxandi.sentinel.storage.AuditRepository
 import dev.roxandi.sentinel.storage.BanRepository
 import dev.roxandi.sentinel.storage.ChannelDataRepository
+import dev.roxandi.sentinel.core.config.StorageType
 import dev.roxandi.sentinel.storage.ClusterStoreRepository
+import dev.roxandi.sentinel.storage.DatabaseCopy
 import dev.roxandi.sentinel.storage.LinkCodeRepository
 import dev.roxandi.sentinel.storage.LinkRepository
 import dev.roxandi.sentinel.storage.Migrator
@@ -283,6 +285,16 @@ class SentinelPaperPlugin : JavaPlugin() {
         database?.close()
         runCatching { geoProvider?.close() }
         if (::scope.isInitialized) scope.cancel()
+    }
+
+    /** Copies the running database into the one `storage` describes with [type]; console only. */
+    suspend fun migrateTo(type: StorageType): Int {
+        val source = database ?: error("no database is open")
+        val current = config().storage
+        require(type != current.type) { "storage.type is already ${type.name.lowercase()}" }
+        return withContext(Dispatchers.IO) {
+            SentinelDatabase.open(current.copy(type = type), dataFolder.toPath()).use { DatabaseCopy.copy(source, it) }.values.sum()
+        }
     }
 
     suspend fun diagnose(): List<Finding> = buildList {

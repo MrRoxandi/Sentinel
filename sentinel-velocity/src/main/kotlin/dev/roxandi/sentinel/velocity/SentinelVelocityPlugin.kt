@@ -51,6 +51,7 @@ import dev.roxandi.sentinel.storage.AuditRepository
 import dev.roxandi.sentinel.storage.BanRepository
 import dev.roxandi.sentinel.storage.ChannelDataRepository
 import dev.roxandi.sentinel.storage.ClusterStoreRepository
+import dev.roxandi.sentinel.storage.DatabaseCopy
 import dev.roxandi.sentinel.storage.LinkCodeRepository
 import dev.roxandi.sentinel.storage.LinkRepository
 import dev.roxandi.sentinel.storage.Migrator
@@ -388,6 +389,16 @@ class SentinelVelocityPlugin @Inject constructor(
         val primary = core.integrations().keys
         primary.forEach { add(Finding(Severity.OK, "integration", mapOf("name" to it))) }
         if (!proxy.configuration.isOnlineMode && primary.isEmpty()) add(Finding(Severity.WARN, "offline-unprotected"))
+    }
+
+    /** Copies the running database into the one `storage` describes with [type]; console only. */
+    suspend fun migrateTo(type: StorageType): Int {
+        val source = database ?: error("no database is open")
+        val current = config().storage
+        require(type != current.type) { "storage.type is already ${type.name.lowercase()}" }
+        return withContext(Dispatchers.IO) {
+            SentinelDatabase.open(current.copy(type = type), dataDir).use { DatabaseCopy.copy(source, it) }.values.sum()
+        }
     }
 
     suspend fun syncRoles(player: PlayerId) = roleSync.reconcile(player)

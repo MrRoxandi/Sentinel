@@ -274,6 +274,7 @@ class AdminCommand(private val plugin: SentinelVelocityPlugin) : SimpleCommand {
                     "unfreeze" -> unfreeze(source, args.getOrNull(1))
                     "stolen" -> stolen(source, args.getOrNull(1))
                     "bypass" -> bypass(source, args)
+                    "migrate" -> migrate(source, args.getOrNull(1))
                     "doctor" -> {
                         val findings = plugin.diagnose()
                         plugin.send(source, "doctor.header")
@@ -442,6 +443,20 @@ class AdminCommand(private val plugin: SentinelVelocityPlugin) : SimpleCommand {
             ?: return plugin.send(source, "command.player-not-found", mapOf("player" to name))
         plugin.core.bypass(PlayerId(target.player), java.time.Duration.ofMinutes(minutes), "console")
         plugin.send(source, "admin.bypass-done", mapOf("player" to target.name, "minutes" to minutes.toString()))
+    }
+
+    private suspend fun migrate(source: CommandSource, typeName: String?) {
+        if (source is Player) return plugin.send(source, "command.console-only")
+        val type = dev.roxandi.sentinel.core.config.StorageType.entries.firstOrNull { it.name.equals(typeName, ignoreCase = true) }
+            ?: return plugin.send(source, "command.invalid-usage", mapOf("usage" to plugin.plain(source, "command.usage.migrate")))
+        val name = type.name.lowercase()
+        plugin.send(source, "admin.migrate-started", mapOf("type" to name))
+        runCatching { plugin.migrateTo(type) }
+            .onSuccess { plugin.send(source, "admin.migrate-done", mapOf("type" to name, "count" to it.toString())) }
+            .onFailure {
+                Log.error("Database copy to $name failed", it)
+                plugin.send(source, "admin.migrate-failed", mapOf("reason" to (it.message ?: it::class.simpleName.orEmpty())))
+            }
     }
 
     private fun addons(source: CommandSource) {

@@ -216,13 +216,22 @@ class StorageTest {
             assertTrue(sessions.listActive(player, clock.instant()).isEmpty())
         }
     }
+
+    @Test
+    fun `a copy moves every row and refuses a used target`() = runBlocking {
+        val player = PlayerId(UUID.randomUUID())
+        database(StorageType.SQLITE).use { source ->
+            Migrator(source).migrateSuspend()
+            AccountRepository(source, clock).ensure(player, "Roxandi")
+            LinkRepository(source, clock).link(player, ChannelId.DISCORD, "42", "roxandi", 1)
+            database(StorageType.H2).use { target ->
+                val copied = DatabaseCopy.copy(source, target)
+                assertEquals(1, copied["sentinel_accounts"])
+                assertEquals(1, copied["sentinel_links"])
+                assertEquals("42", LinkRepository(target, clock).forPlayer(player).single().externalId)
+                val again = runCatching { DatabaseCopy.copy(source, target) }
+                assertTrue(again.isFailure)
+            }
+        }
+    }
 }
-
-
-
-
-
-
-
-
-
