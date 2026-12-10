@@ -174,6 +174,13 @@ game mode and flight state are restored) when:
   do not exist before the join;
 - the player has no link, so that `required-for` is evaluated with their permissions.
 
+The same jar runs on Folia (`folia-supported: true`) with one code path. Sentinel's own work
+(database, messengers, the state machine) runs in a coroutine scope on `Dispatchers.Default`, off
+any server thread. Everything that touches a player in the world (the sky hold and its release,
+kicks, chat messages) goes through that player's `EntityScheduler`, so it runs on the main thread
+on Paper and on the player's region thread on Folia; teleports use `teleportAsync`. The
+configuration-phase dialog is sent straight to the connection, which has no entity yet.
+
 The Paper jar is self-contained (Kotlin, coroutines, Exposed and drivers are shaded) and reads the
 same `config.yml`, `messengers.yml`, `roles.yml` and `lang/` files.
 
@@ -406,8 +413,8 @@ localization:
 - **Velocity**: one self-contained shadow jar with the JDBC drivers. Cloud, Caffeine,
   Configurate, Exposed and HikariCP are relocated under `dev.roxandi.sentinel.libs`.
   LuckPerms, MiniPlaceholders and LimboAuth are optional dependencies.
-- **Paper**: one self-contained shadow jar with `plugin.yml`; Cloud and MCCoroutine are
-  relocated. AuthMe and PlaceholderAPI are soft dependencies.
+- **Paper**: one self-contained shadow jar with `plugin.yml`; Cloud is relocated. AuthMe
+  and PlaceholderAPI are soft dependencies.
 - bStats is relocated in both jars and switched off by `metrics.bstats: false`.
 - Archives are built without timestamps and in a fixed order, so a tag rebuilds
   byte-identical jars; releases list their SHA-256 sums.
