@@ -50,6 +50,7 @@ class AuthInspectorTest {
         discordAccess: DiscordAccess? = null,
         fourEyes: suspend (PlayerId) -> Boolean = { false },
         geo: GeoProvider? = null,
+        linkingAvailable: Boolean = true,
     ) = AuthInspector(
         accounts = accounts,
         links = links,
@@ -61,6 +62,7 @@ class AuthInspectorTest {
         discordAccess = discordAccess,
         fourEyes = fourEyes,
         geo = geo,
+        linkingAvailable = { linkingAvailable },
     )
 
     private fun conn(brand: String? = "vanilla", targetServer: String? = null) = ConnectionInfo(
@@ -94,6 +96,19 @@ class AuthInspectorTest {
     fun `an unlinked player with the requirement must link`() = runBlocking {
         required = true
         assertEquals(CheckVerdict.LinkRequired, inspector().inspect(conn()))
+    }
+
+    @Test
+    fun `without any channel an unlinked player is let in instead of locked out`() = runBlocking {
+        required = true
+        assertEquals(CheckVerdict.NotRequired, inspector(linkingAvailable = false).inspect(conn()))
+    }
+
+    @Test
+    fun `without any channel a linked player is still challenged`() = runBlocking {
+        links.add(player, ChannelId.DISCORD)
+        val verdict = inspector(linkingAvailable = false).inspect(conn())
+        assertTrue(verdict is CheckVerdict.ChallengeNeeded)
     }
 
     @Test

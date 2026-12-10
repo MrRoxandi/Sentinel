@@ -144,7 +144,7 @@ class SentinelPaperPlugin : JavaPlugin() {
         val messengers = MessengersConfigLoader(dataFolder.toPath()).load()
         Startup.report(cfg, messengers, needsWaitingServer = false)
         if (cfg.cluster.enabled) logger.warning("cluster.enabled has no effect on Paper")
-        val discord = if (messengers.discord.enabled) DiscordChannel(messengers.discord, messages) else null
+        val discord = if (messengers.discord.enabled && messengers.discord.token.isNotBlank()) DiscordChannel(messengers.discord, messages) else null
         val discordAccess = DiscordAccess { player, guild, role ->
             val link = links.forPlayer(player).firstOrNull { it.channel == ChannelId.DISCORD }
             if (link == null || discord == null) false else discord.hasRole(guild, link.externalId, role)
@@ -203,10 +203,10 @@ class SentinelPaperPlugin : JavaPlugin() {
         val channels = buildList {
             val disabled = cfg.channels.disabled
             discord?.takeUnless { ChannelId.DISCORD in disabled }?.let(::add)
-            if (messengers.telegram.enabled && ChannelId.TELEGRAM !in disabled) {
+            if (messengers.telegram.enabled && messengers.telegram.token.isNotBlank() && ChannelId.TELEGRAM !in disabled) {
                 add(TelegramChannel(messengers.telegram, messages))
             }
-            if (messengers.vk.enabled && ChannelId.VK !in disabled) add(VkChannel(messengers.vk, messages))
+            if (messengers.vk.enabled && messengers.vk.token.isNotBlank() && ChannelId.VK !in disabled) add(VkChannel(messengers.vk, messages))
         }
         val coordinator = clusterCoordinator
         if (coordinator == null) {

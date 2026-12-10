@@ -4,6 +4,7 @@
 package dev.roxandi.sentinel.core.auth
 
 import dev.roxandi.sentinel.core.config.SentinelConfig
+import dev.roxandi.sentinel.core.log.Log
 import dev.roxandi.sentinel.core.model.CheckVerdict
 import dev.roxandi.sentinel.core.model.ConnectionInfo
 import dev.roxandi.sentinel.core.model.PlayerId
@@ -41,6 +42,8 @@ class AuthInspector(
     private val channelQualified: (dev.roxandi.sentinel.api.ChannelId) -> Boolean = { true },
     private val fourEyes: suspend (PlayerId) -> Boolean = { false },
     private val geo: GeoProvider? = null,
+    /** False while no channel is loaded: nobody could link, so nobody is held (observation mode). */
+    private val linkingAvailable: () -> Boolean = { true },
 ) {
 
     suspend fun inspect(conn: ConnectionInfo): CheckVerdict {
@@ -79,7 +82,12 @@ class AuthInspector(
         if (!authentication.enabled) return CheckVerdict.NotRequired
 
         if (playerLinks.isEmpty()) {
-            return if (requirements.required(conn.playerId)) CheckVerdict.LinkRequired else CheckVerdict.NotRequired
+            if (!requirements.required(conn.playerId)) return CheckVerdict.NotRequired
+            if (!linkingAvailable()) {
+                Log.warn("Observation mode: ${conn.username} needs a second factor, but no channel is configured; let in")
+                return CheckVerdict.NotRequired
+            }
+            return CheckVerdict.LinkRequired
         }
 
         val secondApproval = fourEyes(conn.playerId)

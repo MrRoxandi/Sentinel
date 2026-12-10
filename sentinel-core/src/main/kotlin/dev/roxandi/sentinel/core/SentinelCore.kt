@@ -159,6 +159,7 @@ class SentinelCore(
         channelQualified = { id -> qualifiedChannel(id) },
         fourEyes = { player -> fourEyesCheck(player) },
         geo = geo,
+        linkingAvailable = { channels.all().isNotEmpty() },
     )
     private val promptService = PromptService(channels, links, prompts, configProvider, clock) { player ->
         accounts.get(player)?.locale

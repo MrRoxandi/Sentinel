@@ -17,7 +17,8 @@
 ## First start
 
 1. Start the server once. Sentinel writes `config.yml`, `messengers.yml`, `roles.yml` and
-   `lang/` into its data directory.
+   `lang/` into its data directory. Without a bot token it runs in **observation mode**: it
+   holds nobody and says in the log what is missing, so installing it never locks anyone out.
 2. Open [messengers.yml](../configuration/messengers.md), enable the bots you use and give
    them tokens. Disable the others: the shipped file has Discord and Telegram enabled with
    placeholder ids.
@@ -37,6 +38,10 @@ Players link voluntarily unless they match `authentication.required-for`: the pe
 `sentinel.require`, or on Velocity one of the listed LuckPerms groups. A player who must use
 2FA and has no link is disconnected with instructions, so link staff accounts **before**
 granting the permission.
+
+While no channel is loaded at all (no bot with a token and no addon channel), nobody can link,
+so such a player is let in and the log names them instead. A player who already has a link is
+still asked, and `failure-policy.messengers` applies when no card can be delivered.
 
 ## Secrets
 

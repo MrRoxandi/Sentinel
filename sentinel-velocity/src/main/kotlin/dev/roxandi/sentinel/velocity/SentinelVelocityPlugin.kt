@@ -195,7 +195,7 @@ class SentinelVelocityPlugin @Inject constructor(
         } else if (waiting != null && proxy.getServer(waiting).isEmpty) {
             logger.warn("Waiting server '{}' is not in velocity.toml: challenged players are disconnected", waiting)
         }
-        val discordChannel = if (messengers.discord.enabled) DiscordChannel(messengers.discord, messages) else null
+        val discordChannel = if (messengers.discord.enabled && messengers.discord.token.isNotBlank()) DiscordChannel(messengers.discord, messages) else null
         val discordAccess = DiscordAccess { player, guild, role ->
             val link = links.forPlayer(player).firstOrNull { it.channel == ChannelId.DISCORD }
             if (link == null || discordChannel == null) false else discordChannel.hasRole(guild, link.externalId, role)
@@ -287,10 +287,10 @@ class SentinelVelocityPlugin @Inject constructor(
         val disabled = cfg.channels.disabled
         val channels = buildList {
             discordChannel?.takeUnless { ChannelId.DISCORD in disabled }?.let(::add)
-            if (messengers.telegram.enabled && ChannelId.TELEGRAM !in disabled) {
+            if (messengers.telegram.enabled && messengers.telegram.token.isNotBlank() && ChannelId.TELEGRAM !in disabled) {
                 add(TelegramChannel(messengers.telegram, messages))
             }
-            if (messengers.vk.enabled && ChannelId.VK !in disabled) add(VkChannel(messengers.vk, messages))
+            if (messengers.vk.enabled && messengers.vk.token.isNotBlank() && ChannelId.VK !in disabled) add(VkChannel(messengers.vk, messages))
         }
         val coordinator = clusterCoordinator
         if (coordinator == null) {
