@@ -20,6 +20,8 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.exposed.v1.core.*
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
@@ -30,8 +32,16 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
+import org.testcontainers.DockerClientFactory
+import org.testcontainers.containers.JdbcDatabaseContainer
+import org.testcontainers.mariadb.MariaDBContainer
+import org.testcontainers.postgresql.PostgreSQLContainer
 
 class StorageTest {
 
@@ -46,11 +56,37 @@ class StorageTest {
     }
 
     private fun database(type: StorageType) = SentinelDatabase.open(
-        StorageConfig(type = type, file = "test-${type.name.lowercase()}.db"),
+        server(type)?.let {
+            StorageConfig(
+                type = type,
+                host = it.host,
+                port = it.getMappedPort(it.exposedPorts.single()),
+                database = it.databaseName,
+                username = it.username,
+                password = it.password,
+            )
+        } ?: StorageConfig(type = type, file = "test-${type.name.lowercase()}.db"),
         dir,
     )
 
+    /** The container behind a server type, emptied so every test starts from a blank schema. */
+    private fun fresh(type: StorageType) {
+        val server = server(type) ?: return
+        server.createConnection("").use { connection ->
+            connection.createStatement().use { statement ->
+                when (type) {
+                    StorageType.POSTGRESQL -> statement.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
+                    else -> {
+                        statement.execute("DROP DATABASE ${server.databaseName}")
+                        statement.execute("CREATE DATABASE ${server.databaseName}")
+                    }
+                }
+            }
+        }
+    }
+
     private fun flow(type: StorageType) = runBlocking {
+        fresh(type)
         database(type).use { db ->
             Migrator(db).migrateSuspend()
             val accounts = AccountRepository(db, clock)
@@ -145,6 +181,48 @@ class StorageTest {
     @Test
     fun `h2 identity flow`() = flow(StorageType.H2)
 
+    @ParameterizedTest
+    @EnumSource(names = ["POSTGRESQL", "MARIADB"])
+    fun `server identity flow`(type: StorageType) = flow(type)
+
+    @ParameterizedTest
+    @EnumSource(names = ["POSTGRESQL", "MARIADB"])
+    fun `concurrent migrations on a server apply once`(type: StorageType) = runBlocking {
+        fresh(type)
+        val nodes = List(3) { database(type) }
+        try {
+            nodes.map { async(kotlinx.coroutines.Dispatchers.IO) { Migrator(it).migrateSuspend() } }.awaitAll()
+            Migrator(nodes.first()).migrateSuspend()
+            assertEquals(7L, nodes.first().tx { SchemaVersion.selectAll().count() })
+        } finally {
+            nodes.forEach { it.close() }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = ["POSTGRESQL", "MARIADB"])
+    fun `a copy from sqlite fills a server`(type: StorageType) = runBlocking {
+        fresh(type)
+        val player = PlayerId(UUID.randomUUID())
+        database(StorageType.SQLITE).use { source ->
+            Migrator(source).migrateSuspend()
+            AccountRepository(source, clock).ensure(player, "Roxandi")
+            LinkRepository(source, clock).link(player, ChannelId.DISCORD, "42", "roxandi", 1)
+            SessionRepository(source, clock).grant(player, 0, "203.0.113.0/24", null, false, 60_000, 10, "DE")
+            AuditRepository(source).append(NewAuditEntry(clock.instant(), player, "system", "login.approved", "{}"))
+            database(type).use { target ->
+                val copied = DatabaseCopy.copy(source, target)
+                assertEquals(1, copied["sentinel_accounts"])
+                assertEquals(1, copied["sentinel_links"])
+                assertEquals(1, copied["sentinel_sessions"])
+                assertEquals("42", LinkRepository(target, clock).forPlayer(player).single().externalId)
+                assertEquals("DE", SessionRepository(target, clock).listActive(player, clock.instant()).single().country)
+                assertEquals(1, AuditRepository(target).recent(player, 10).size)
+                assertTrue(runCatching { DatabaseCopy.copy(source, target) }.isFailure)
+            }
+        }
+    }
+
     @Test
     fun `cluster leases and events fan out once per node`() = runBlocking {
         database(StorageType.SQLITE).use { db ->
@@ -175,7 +253,34 @@ class StorageTest {
         database(StorageType.SQLITE).use { db ->
             Migrator(db).migrateSuspend()
             Migrator(db).migrateSuspend()
-            assertEquals(6L, db.tx { SchemaVersion.selectAll().count() })
+            assertEquals(7L, db.tx { SchemaVersion.selectAll().count() })
+        }
+    }
+
+    @Test
+    fun `migration 7 adds the last address to existing sessions`() = runBlocking {
+        database(StorageType.SQLITE).use { db ->
+            Migrator(db).migrateSuspend()
+            // Roll back to a version 6 database: no last_address column yet.
+            db.tx {
+                exec("ALTER TABLE sentinel_sessions DROP COLUMN last_address")
+                SchemaVersion.deleteWhere { version eq 7 }
+            }
+            Migrator(db).migrateSuspend()
+
+            val accounts = AccountRepository(db, clock)
+            val sessions = SessionRepository(db, clock)
+            val player = PlayerId(UUID.randomUUID())
+            accounts.ensure(player, "Roxandi")
+            val network = "203.0.113.0/24"
+            val granted = sessions.grant(player, 0, network, null, false, 60_000, 10, address = "203.0.113.7")
+            assertEquals("203.0.113.7", granted?.lastAddress)
+            assertEquals("203.0.113.7", sessions.findValid(player, network, clock.instant())?.lastAddress)
+
+            sessions.touch(granted!!.id, clock.instant(), "203.0.113.8")
+            assertEquals("203.0.113.8", sessions.findValid(player, network, clock.instant())?.lastAddress)
+            sessions.touch(granted.id, clock.instant())
+            assertEquals("203.0.113.8", sessions.findValid(player, network, clock.instant())?.lastAddress)
         }
     }
 
@@ -216,13 +321,44 @@ class StorageTest {
             assertTrue(sessions.listActive(player, clock.instant()).isEmpty())
         }
     }
+
+    @Test
+    fun `a copy moves every row and refuses a used target`() = runBlocking {
+        val player = PlayerId(UUID.randomUUID())
+        database(StorageType.SQLITE).use { source ->
+            Migrator(source).migrateSuspend()
+            AccountRepository(source, clock).ensure(player, "Roxandi")
+            LinkRepository(source, clock).link(player, ChannelId.DISCORD, "42", "roxandi", 1)
+            database(StorageType.H2).use { target ->
+                val copied = DatabaseCopy.copy(source, target)
+                assertEquals(1, copied["sentinel_accounts"])
+                assertEquals(1, copied["sentinel_links"])
+                assertEquals("42", LinkRepository(target, clock).forPlayer(player).single().externalId)
+                val again = runCatching { DatabaseCopy.copy(source, target) }
+                assertTrue(again.isFailure)
+            }
+        }
+    }
+
+    companion object {
+        // One container per server type for the whole class, started on first use.
+        private val postgres = lazy { PostgreSQLContainer("postgres:18-alpine").apply { start() } }
+        private val mariadb = lazy { MariaDBContainer("mariadb:11.8").apply { start() } }
+
+        private fun server(type: StorageType): JdbcDatabaseContainer<*>? = when (type) {
+            StorageType.POSTGRESQL -> postgres
+            StorageType.MARIADB -> mariadb
+            else -> null
+        }?.let {
+            // Skip, not fail, on a machine without Docker.
+            assumeTrue(DockerClientFactory.instance().isDockerAvailable, "Docker is not available")
+            it.value
+        }
+
+        @JvmStatic
+        @AfterAll
+        fun stopContainers() {
+            listOf(postgres, mariadb).filter { it.isInitialized() }.forEach { it.value.stop() }
+        }
+    }
 }
-
-
-
-
-
-
-
-
-

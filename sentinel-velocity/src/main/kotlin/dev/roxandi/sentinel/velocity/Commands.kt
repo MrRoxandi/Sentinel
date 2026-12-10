@@ -15,6 +15,7 @@ import dev.roxandi.sentinel.api.channel.LinkingFlow
 import dev.roxandi.sentinel.core.CodeResult
 import dev.roxandi.sentinel.core.SentinelCore
 import dev.roxandi.sentinel.core.locale.Messages
+import dev.roxandi.sentinel.core.doctor.Severity
 import dev.roxandi.sentinel.core.model.PlayerId
 import dev.roxandi.sentinel.core.port.AccountsPort
 import dev.roxandi.sentinel.core.port.BanRecord
@@ -272,6 +273,21 @@ class AdminCommand(private val plugin: SentinelVelocityPlugin) : SimpleCommand {
                     "freeze" -> freeze(source, args)
                     "unfreeze" -> unfreeze(source, args.getOrNull(1))
                     "stolen" -> stolen(source, args.getOrNull(1))
+                    "bypass" -> bypass(source, args)
+                    "migrate" -> migrate(source, args.getOrNull(1))
+                    "doctor" -> {
+                        val findings = plugin.diagnose()
+                        plugin.send(source, "doctor.header")
+                        findings.forEach { plugin.send(source, "doctor.${it.key}", it.placeholders) }
+                        plugin.send(
+                            source,
+                            "doctor.summary",
+                            mapOf(
+                                "errors" to findings.count { it.severity == Severity.ERROR }.toString(),
+                                "warnings" to findings.count { it.severity == Severity.WARN }.toString(),
+                            ),
+                        )
+                    }
                     else -> plugin.send(source, "command.unknown-subcommand", mapOf("input" to sub))
                 }
             }.warnOnFailure { "Command of ${(source as? Player)?.username ?: "console"} failed" }
@@ -416,6 +432,33 @@ class AdminCommand(private val plugin: SentinelVelocityPlugin) : SimpleCommand {
         plugin.send(source, "admin.stolen-done", mapOf("player" to target.name))
     }
 
+    private suspend fun bypass(source: CommandSource, args: Array<String>) {
+        if (source is Player) return plugin.send(source, "command.console-only")
+        val name = args.getOrNull(1)
+        val minutes = args.getOrNull(2)?.toLongOrNull()?.takeIf { it in 1..MAX_BYPASS_MINUTES }
+        if (name == null || minutes == null) {
+            return plugin.send(source, "command.invalid-usage", mapOf("usage" to plugin.plain(source, "command.usage.bypass")))
+        }
+        val target = plugin.core.playerByName(name)
+            ?: return plugin.send(source, "command.player-not-found", mapOf("player" to name))
+        plugin.core.bypass(PlayerId(target.player), java.time.Duration.ofMinutes(minutes), "console")
+        plugin.send(source, "admin.bypass-done", mapOf("player" to target.name, "minutes" to minutes.toString()))
+    }
+
+    private suspend fun migrate(source: CommandSource, typeName: String?) {
+        if (source is Player) return plugin.send(source, "command.console-only")
+        val type = dev.roxandi.sentinel.core.config.StorageType.entries.firstOrNull { it.name.equals(typeName, ignoreCase = true) }
+            ?: return plugin.send(source, "command.invalid-usage", mapOf("usage" to plugin.plain(source, "command.usage.migrate")))
+        val name = type.name.lowercase()
+        plugin.send(source, "admin.migrate-started", mapOf("type" to name))
+        runCatching { plugin.migrateTo(type) }
+            .onSuccess { plugin.send(source, "admin.migrate-done", mapOf("type" to name, "count" to it.toString())) }
+            .onFailure {
+                Log.error("Database copy to $name failed", it)
+                plugin.send(source, "admin.migrate-failed", mapOf("reason" to (it.message ?: it::class.simpleName.orEmpty())))
+            }
+    }
+
     private fun addons(source: CommandSource) {
         plugin.send(source, "admin.addons-header", mapOf("count" to plugin.addons.size.toString()))
         if (plugin.addons.isEmpty()) return plugin.send(source, "admin.addons-none")
@@ -483,6 +526,10 @@ class AdminCommand(private val plugin: SentinelVelocityPlugin) : SimpleCommand {
 
     private fun sourceName(source: CommandSource): String =
         (source as? Player)?.username ?: "console"
+
+    private companion object {
+        const val MAX_BYPASS_MINUTES = 1440L
+    }
 }
 
 

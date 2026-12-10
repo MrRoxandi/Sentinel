@@ -47,7 +47,11 @@ Implement `AuthChannel` from `sentinel-api`:
 - `verifyCode`: code channels (TOTP, e-mail OTP); the player types `/2fa code <digits>`;
 - `LinkingFlow.InGameSetup`: `/link <id>` runs your setup. `showQr` is shown as a
   click-to-copy line, and `askCode("")` uses the built-in localized question;
-- `notify/audit`: notifications and audit sinks.
+- `notify/audit`: notifications and audit sinks;
+- `deliverNotice`: a [login notice](../features/login-notices.md), asked only of channels
+  with `Capability.NOTIFICATIONS`. Offer an "It wasn't me" action that calls
+  `ctx.reportUnrecognizedLogin(notice.player.player, from)`; it returns false when `from`
+  is not linked to that player. The default does nothing.
 
 `ChannelContext` gives the addon its own data directory (`addons/<id>/`), shared
 `ChannelStorage`, `SecretBox`, HTTP client, account lookup, linking and session
@@ -93,7 +97,8 @@ clock drift is accepted and a used code never works again. `/2fa unlink totp` re
 
 ## Testing
 
-`sentinel-api-testkit` has `FakeChannelContext` (in-memory storage, recorded decisions),
+`sentinel-api-testkit` has `FakeChannelContext` (in-memory storage, recorded decisions and
+`unrecognizedLogins`),
 `InMemoryChannelStorage`, `FakeSecretBox` and `FakeSetupScope` for in-game setup:
 
 ```kotlin
@@ -104,6 +109,30 @@ val account = setup(FakeSetupScope { shown -> codeFor(shown.texts.single()) })
 
 Player setup of TOTP is described in [TOTP codes](../features/totp.md). See `TotpChannelTest` for a complete example. Neither artifact is published to a Maven
 repository: include them as a composite build or build them from this repository.
+
+## Events for other plugins
+
+Anti-cheats, loggers and other plugins can react to confirmed and denied logins without
+writing an addon. Add the Sentinel jar as a `compileOnly` dependency and listen as usual.
+
+| Event | Velocity | Paper |
+| --- | --- | --- |
+| Login confirmed in a channel, session stored | `dev.roxandi.sentinel.velocity.event.SentinelLoginApprovedEvent` | `dev.roxandi.sentinel.paper.event.SentinelLoginApprovedEvent` |
+| Login denied in a channel | `dev.roxandi.sentinel.velocity.event.SentinelLoginDeniedEvent` | `dev.roxandi.sentinel.paper.event.SentinelLoginDeniedEvent` |
+
+Both carry `player` (UUID) and `channel` (`discord`, `telegram`, `vk`, `totp` or an addon's
+id); the denied event also has `banned`. A login covered by an existing session fires
+neither. On Paper the events are asynchronous: switch to the main thread before touching the
+world.
+
+```kotlin
+@EventHandler
+fun onApproved(event: SentinelLoginApprovedEvent) {
+    logger.info("${event.player} confirmed a login via ${event.channel}")
+}
+```
+
+Inside the JVM the same information is available from `SentinelApi.get().events`.
 
 ## Versioning
 

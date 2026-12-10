@@ -6,6 +6,22 @@ its path: at startup the plugin stays disabled, and on `/sentinel reload` nothin
 Durations are written as `500ms`, `90s`, `5m`, `12h`, `7d`, `2w` or ISO-8601; a bare number
 means seconds.
 
+## Short file, reference and presets
+
+The generated `config.yml` holds only the essentials. Every key with its built-in default is in
+`config.reference.yml` next to it; that file is rewritten on each start and never read, so copy
+a key into `config.yml` to change it.
+
+`preset` picks the defaults for every key that `config.yml` does not set; a key written in
+`config.yml` always wins. A file without `preset` (any config from 2.1 or older) keeps the
+plain defaults below.
+
+| Preset | Changes |
+| --- | --- |
+| `small-server` | `authentication.staff-only: true`: only players in `required-for` are ever asked. Shipped in the new `config.yml`. |
+| `network` | `sessions.ipv4-prefix: 24`: a session survives a changing home address within a /24. |
+| `strict` | `challenge-timeout: 60s`, `challenge-when.new-client-brand` and `new-country: true`, `failure-policy.messengers: deny`, `sessions.duration: 1d`, `trusted-duration: 7d`, `sliding: false`. |
+
 ## What a reload applies
 
 `/sentinel reload` re-reads `config.yml` (and `roles.yml` on Velocity). These are read only at
@@ -19,6 +35,7 @@ whole of `messengers.yml` and `lang/`.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `config-version` | `1` | Format version. |
+| `preset` | empty | `small-server`, `network` or `strict`, see above. |
 | `debug` | `false` | Verbose log, see [logging](../administration/logging.md). |
 
 ## localization
@@ -49,12 +66,13 @@ whole of `messengers.yml` and `lang/`.
 | `challenge-timeout` | `90s` | Time to confirm a login. |
 | `required-for.permissions` | `[sentinel.require]` | Players with any of these must have a link. |
 | `required-for.groups` | `[admin, moderator]` | LuckPerms groups that must have a link (Velocity only). |
+| `staff-only` | `false` | `true` protects only the players above: nobody else is ever asked, even with a link. |
 | `challenge-when.no-session` | `true` | Ask when there is no valid session. |
 | `challenge-when.new-network` | `true` | Ask when the network differs from the session. |
 | `challenge-when.new-client-brand` | `false` | Ask when the client brand changed. |
 | `challenge-when.new-country` | `false` | Ask when the [country](../features/geoip.md) changed. |
 | `failure-policy.storage` | `deny` | Database unreachable: `deny` or `allow`. |
-| `failure-policy.messengers` | `session-only` | No card could be delivered: `deny`, `session-only` or `allow`. A valid session never needs a card. |
+| `failure-policy.messengers` | `session-only` | No card could be delivered: `deny`, `session-only` or `allow`. A valid session never needs a card. A card goes to every linked channel at once; a channel that throws is retried twice (after 1 s and 3 s), and the player is told which channel could not be reached. |
 | `four-eyes.groups` | `[]` | Groups whose logins also need a [second admin](../features/four-eyes.md). |
 
 ## sessions
@@ -70,6 +88,7 @@ An approval issues a session so the same network is not asked again.
 | `ipv4-prefix` | `32` | 8-32. `32` is one address, `24` suits changing home addresses. |
 | `ipv6-prefix` | `64` | 16-128. |
 | `max-per-account` | `10` | Oldest sessions are dropped beyond this. |
+| `notify-new-address` | `true` | A login through a session from an address other than its last one sends a [login notice](../features/login-notices.md) with an "It wasn't me" button. The login is not delayed. |
 
 ## linking
 
@@ -110,6 +129,7 @@ See [metrics](../features/metrics.md).
 | `bind` | `127.0.0.1` |
 | `port` | `9100` |
 | `path` | `/metrics` |
+| `bstats` | `true` |
 
 ## channels
 

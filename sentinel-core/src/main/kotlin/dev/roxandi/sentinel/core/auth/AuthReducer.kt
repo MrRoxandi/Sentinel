@@ -79,7 +79,12 @@ class AuthReducer(
 
             is CheckVerdict.ValidSession -> Transition(
                 AuthState.Verified(conn, clock.instant()),
-                listOf(Effect.Release(conn), Effect.TouchSession(verdict.sessionId), Effect.Audit("login.session", mapOf("address" to Networks.masked(conn.address)))),
+                buildList {
+                    add(Effect.Release(conn))
+                    add(Effect.TouchSession(verdict.sessionId, Networks.display(conn.address)))
+                    add(Effect.Audit("login.session", mapOf("address" to Networks.masked(conn.address))))
+                    if (verdict.newAddress) add(Effect.NotifyNewAddress(conn, verdict.country))
+                },
             )
 
             is CheckVerdict.Banned -> Transition(
@@ -102,6 +107,11 @@ class AuthReducer(
                     Effect.Kick(conn, "auth.frozen", mapOf("reason" to (verdict.reason ?: "-"))),
                     Effect.Audit("login.frozen", mapOf("address" to Networks.masked(conn.address))),
                 ),
+            )
+
+            CheckVerdict.Bypassed -> Transition(
+                AuthState.Verified(conn, clock.instant()),
+                listOf(Effect.Release(conn), Effect.Audit("login.bypass", mapOf("address" to Networks.masked(conn.address)))),
             )
 
             is CheckVerdict.AccessDenied -> close(

@@ -41,6 +41,8 @@ class Migrator(
                         it[appliedAt] = clock.millis()
                     }
                 }
+                // Commit while still holding the lock, or the next node reads the old version.
+                commit()
             } finally {
                 advisoryUnlock()
             }
@@ -50,7 +52,15 @@ class Migrator(
     private fun JdbcTransaction.advisoryLock() {
         when (store.type) {
             StorageType.POSTGRESQL -> exec("SELECT pg_advisory_lock($LOCK_ID)")
-            StorageType.MARIADB, StorageType.MYSQL -> exec("SELECT GET_LOCK('sentinel_schema', 30)")
+            StorageType.MARIADB, StorageType.MYSQL -> {
+                // 0 on timeout, NULL on error: migrating without the lock could apply twice.
+                val acquired = exec("SELECT GET_LOCK('sentinel_schema', $LOCK_TIMEOUT_SECONDS)") { rs ->
+                    if (rs.next()) rs.getInt(1) else 0
+                }
+                check(acquired == 1) {
+                    "Another Sentinel node held the schema lock for $LOCK_TIMEOUT_SECONDS s; restart to retry the migration."
+                }
+            }
             StorageType.SQLITE, StorageType.H2 -> Unit
         }
     }
@@ -70,8 +80,9 @@ class Migrator(
     )
 
     private companion object {
-        const val LATEST = 6
+        const val LATEST = 7
         const val LOCK_ID = 7331L
+        const val LOCK_TIMEOUT_SECONDS = 30
 
         val MIGRATIONS = listOf(
             Migration(1, "initial schema") {
@@ -90,6 +101,9 @@ class Migrator(
                 SchemaUtils.create(PendingApprovals)
             },
             Migration(6, "session country") {
+                SchemaUtils.createMissingTablesAndColumns(Sessions)
+            },
+            Migration(7, "session last address") {
                 SchemaUtils.createMissingTablesAndColumns(Sessions)
             },
         )

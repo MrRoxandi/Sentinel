@@ -2,7 +2,8 @@ name: Sentinel
 version: 2.1.0
 main: dev.roxandi.sentinel.paper.SentinelPaperPlugin
 api-version: "1.21"
-softdepend: [AuthMe]
+folia-supported: true
+softdepend: [AuthMe, PlaceholderAPI]
 authors: [Roxandi]
 description: Two-factor authentication confirmed in Discord, Telegram or VK.
 commands:
@@ -16,7 +17,7 @@ commands:
     permission: sentinel.status
   sentinel:
     description: Sentinel administration
-    usage: /sentinel <reload|debug|status|revoke|info|ban|unban|bans|audit>
+    usage: /sentinel <reload|debug|status|doctor|revoke|info|ban|unban|bans|audit|freeze|unfreeze|stolen|bypass>
     permission: sentinel.admin
 permissions:
   sentinel.link:

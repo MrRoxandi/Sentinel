@@ -24,17 +24,20 @@ object Startup {
 
     /** [needsWaitingServer] is set on a proxy that has no other place to hold a player. */
     fun report(config: SentinelConfig, messengers: MessengersConfig, needsWaitingServer: Boolean) {
-        val enabled = listOfNotNull(
-            "discord".takeIf { messengers.discord.enabled },
-            "telegram".takeIf { messengers.telegram.enabled },
-            "vk".takeIf { messengers.vk.enabled },
-        ).filter { name -> config.channels.disabled.none { it.value == name } }
+        val enabled = enabled(config, messengers)
         Log.info(
             "storage=${config.storage.type.name.lowercase()} messengers=${enabled.ifEmpty { listOf("none") }.joinToString(",")} " +
                 "locale=${config.localization.defaultLocale} debug=${config.debug}",
         )
         warnings(config, messengers, needsWaitingServer).forEach(Log::warn)
     }
+
+    /** Messengers that will actually start: enabled, with a token and not disabled in config.yml. */
+    fun enabled(config: SentinelConfig, messengers: MessengersConfig): List<String> = listOfNotNull(
+        "discord".takeIf { messengers.discord.enabled && messengers.discord.token.isNotBlank() },
+        "telegram".takeIf { messengers.telegram.enabled && messengers.telegram.token.isNotBlank() },
+        "vk".takeIf { messengers.vk.enabled && messengers.vk.token.isNotBlank() },
+    ).filter { name -> config.channels.disabled.none { it.value == name } }
 
     internal fun warnings(config: SentinelConfig, messengers: MessengersConfig, needsWaitingServer: Boolean): List<String> =
         buildList {
@@ -57,6 +60,13 @@ object Startup {
             }
             if (messengers.vk.enabled && messengers.vk.token.isBlank()) {
                 add("vk is enabled but has no token (is the environment variable set?)")
+            }
+            if (enabled(config, messengers).isEmpty()) {
+                add(
+                    "No messenger is configured: Sentinel runs in observation mode and holds nobody " +
+                        "until a channel is set up in messengers.yml (an addon channel such as TOTP also counts). " +
+                        "Run /sentinel doctor for details.",
+                )
             }
             if (auth.fourEyes.enabled && (messengers.discord.serviceChannel == null || messengers.discord.adminRoles.isEmpty())) {
                 add("four-eyes needs discord.service-channel and discord.admin-roles; those logins will fail")

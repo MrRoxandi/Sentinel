@@ -26,7 +26,7 @@ command:
     code: "/2fa code <цифры>"
     recover: "/2fa recover <code>"
     resend: "/2fa resend"
-    admin: "/sentinel <reload|status|revoke|info|ban|unban|bans>"
+    admin: "/sentinel <reload|status|doctor|revoke|info|ban|unban|bans|roles|bypass>"
     roles: "/sentinel roles sync [player]"
     revoke: "/sentinel revoke <player>"
     info: "/sentinel info <player>"
@@ -34,7 +34,10 @@ command:
     unban: "/sentinel unban <ip|cidr>"
     network: "ip или cidr"
     lang: "/2fa lang <en|ru>"
+    bypass: "sentinel bypass <игрок> <минуты 1-1440>"
+    migrate: "sentinel migrate <sqlite|h2|mariadb|mysql|postgresql>"
   player-only: "<prefix><red>Эта команда доступна только в игре."
+  console-only: "<prefix><red>Эта команда доступна только из консоли сервера."
   no-permission: "<prefix><red>У вас нет прав на эту команду."
   unknown-subcommand: "<prefix><red>Неизвестная подкоманда <white><input></white>."
   invalid-usage: "<prefix><red>Использование: <white><usage></white>"
@@ -80,10 +83,11 @@ auth:
   timeout: "<prefix><red>Запрос на подтверждение истёк. Переподключитесь и попробуйте снова."
   unavailable: "<prefix><red>Sentinel временно недоступен. Попробуйте позже."
   revoked: "<prefix><red>Ваши сессии отозваны. Переподключитесь, чтобы войти снова."
-  no-channel: "<prefix><red>Не удалось доставить запрос ни в один из ваших каналов.<newline><gray>Откройте бота, разрешите личные сообщения и переподключитесь."
+  no-channel: "<prefix><red>Не удалось доставить запрос ни в один из ваших каналов.<newline><gray>Откройте бота, разрешите личные сообщения и переподключитесь. Если мессенджер заблокирован в вашем регионе, после входа привяжите второй канал."
   grant-failed: "<prefix><red>Не удалось сохранить сессию. Попробуйте ещё раз."
 
 waiting:
+  channel-unavailable: "<prefix><yellow><white><channels></white> недоступен; запрос отправлен в другие ваши каналы."
   code-hint: "<prefix><gray>Можно также ввести <white>/2fa code 123456</white> из приложения-аутентификатора."
   code-accepted: "<prefix><green>Код принят."
   code-invalid: "<prefix><red>Неверный или уже использованный код."
@@ -129,6 +133,13 @@ prompt:
   second-denied: "Отклонено вторым админом"
   decided-elsewhere: "Уже решено в другом канале"
 
+notice:
+  title: "Вход с нового адреса"
+  time: "Время"
+  not-me: "Это был не я"
+  frozen: "Аккаунт заморожен, все сессии завершены. Смените пароль, затем разморозьте его командой /unfreeze."
+  freeze-reason: "Вход отмечен как чужой через <channel>"
+
 session:
   trusted: "доверенное"
   device: "устройство"
@@ -166,7 +177,9 @@ history:
     login.banned: "Забанен"
     login.frozen: "Заморожен"
     login.grant-failed: "Ошибка выдачи"
+    login.bypass: "Аварийный вход"
     sessions.revoked: "Сессии отозваны"
+    account.frozen: "Аккаунт заморожен"
 
 status:
   header: "<prefix><gray>Статус 2FA для <white><player></white>"
@@ -203,6 +216,10 @@ admin:
   addons-none: "<prefix><gray>Аддоны не установлены."
   freeze-done: "<prefix><green>Аккаунт <white><player></white> заморожен."
   unfreeze-done: "<prefix><green>Аккаунт <white><player></white> разморожен."
+  migrate-started: "<prefix><gray>Копирую базу в <white><type></white>..."
+  migrate-done: "<prefix><green>Скопировано строк: <white><count></white> в <white><type></white>. Укажите <white>storage.type: <type></white> в config.yml и перезапустите сервер."
+  migrate-failed: "<prefix><red>Копирование не удалось, текущая база не изменена: <white><reason></white>"
+  bypass-done: "<prefix><yellow><white><player></white> может войти без второго фактора в течение <white><minutes></white> мин. Это записано в журнал аудита."
   stolen-done: "<prefix><green>Аккаунт <white><player></white> помечен украденным: сессии отозваны, сеть забанена."
   roles-synced: "<prefix><green>Роли синхронизированы для <white><player></white>: <green>+<added></green> / <red>-<removed></red>."
   audit-header: "<prefix><gray>Последние события для <white><player></white>:"
@@ -251,3 +268,25 @@ telegram:
 
 audit:
   event: "<gray><action> <white><player></white> от <white><actor></white> <dark_gray><details></dark_gray>"
+
+doctor:
+  header: "<prefix><gray>Проверка Sentinel"
+  summary: "<gray>Ошибок: <white><errors></white>, предупреждений: <white><warnings></white>."
+  database-ok: "<green>OK</green> <gray>База <white><type></white> отвечает."
+  database-failed: "<red>ОШИБКА</red> <gray>База <white><type></white> не отвечает: <white><reason></white>. Проверьте <white>storage</white> в config.yml."
+  token-missing: "<red>ОШИБКА</red> <gray><white><channel></white> включён в messengers.yml без токена (задана ли переменная окружения?)."
+  observation: "<yellow>ВНИМАНИЕ</yellow> <gray>Ни один канал не загружен: режим наблюдения, никого не держим. Включите бота в messengers.yml и укажите токен."
+  channel-ok: "<green>OK</green> <gray><white><channel></white> подключён."
+  channel-down: "<red>ОШИБКА</red> <gray><white><channel></white> в состоянии <white><status></white>. Проверьте токен и права бота (Discord: intent участников сервера); причина в логе."
+  auth-disabled: "<yellow>ВНИМАНИЕ</yellow> <gray>authentication.enabled выключен: второй фактор ни у кого не спрашивается."
+  policy-allow: "<yellow>ВНИМАНИЕ</yellow> <gray><white><path></white> равно allow: игроки входят, когда эта зависимость недоступна."
+  four-eyes: "<red>ОШИБКА</red> <gray>Для four-eyes нужны discord.service-channel и discord.admin-roles в messengers.yml; такие входы не пройдут."
+  hold-limbo: "<green>OK</green> <gray>LimboAPI держит игроков внутри прокси."
+  hold-server: "<green>OK</green> <gray>Игроки ждут подтверждения на <white><server></white>."
+  hold-missing: "<red>ОШИБКА</red> <gray>Игрока негде держать: установите LimboAPI или укажите в authentication.waiting-server сервер из velocity.toml."
+  forwarding-ok: "<green>OK</green> <gray>Форвардинг данных игрока: <white><mode></white>."
+  forwarding-none: "<yellow>ВНИМАНИЕ</yellow> <gray>player-info-forwarding-mode равен none: бэкенды видят адрес прокси и offline-UUID. Используйте modern."
+  offline-unprotected: "<yellow>ВНИМАНИЕ</yellow> <gray>Offline-режим без LimboAuth или AuthMe: зайти можно под любым ником, а Sentinel защищает только привязанные аккаунты."
+  integration: "<green>OK</green> <gray>Основная авторизация: <white><name></white>."
+  dialog-ok: "<green>OK</green> <gray>Игроки ждут подтверждения в диалоге входа."
+  dialog-fallback: "<yellow>ВНИМАНИЕ</yellow> <gray>На сервере нет диалогов (до 1.21.7): игроки ждут, замороженные в мире."

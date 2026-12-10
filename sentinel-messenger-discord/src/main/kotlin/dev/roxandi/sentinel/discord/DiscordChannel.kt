@@ -8,6 +8,7 @@ import dev.roxandi.sentinel.api.ChannelId
 import dev.roxandi.sentinel.api.ChallengeId
 import dev.roxandi.sentinel.api.Decision
 import dev.roxandi.sentinel.api.DeliveryRef
+import dev.roxandi.sentinel.api.LoginNotice
 import dev.roxandi.sentinel.api.LoginPrompt
 import dev.roxandi.sentinel.api.PlayerRef
 import dev.roxandi.sentinel.api.channel.SecondApprovalPrompt
@@ -160,6 +161,23 @@ class DiscordChannel(
         channel.editMessageEmbedsById(parts[2], render(prompt, outcome)).setComponents(emptyList()).await()
     }
 
+    override suspend fun deliverNotice(to: ChannelAccount, notice: LoginNotice) {
+        val instance = jda ?: return
+        val locale = notice.locale.language
+        val embed = EmbedBuilder()
+            .setColor(COLOR_WAITING)
+            .setTitle(messages.plain(locale, "notice.title"))
+            .addField(messages.plain(locale, "prompt.player"), notice.player.name, true)
+            .addField(messages.plain(locale, "prompt.address"), notice.maskedAddress, true)
+            .addField(messages.plain(locale, "notice.time"), notice.at.toString(), true)
+        notice.geo?.let { embed.addField(messages.plain(locale, "prompt.geo"), it, true) }
+        notice.server?.let { embed.addField(messages.plain(locale, "prompt.server"), it, true) }
+        notice.client?.let { embed.addField(messages.plain(locale, "prompt.client"), it, true) }
+        val button = Button.danger("$COMPONENT_PREFIX:$NOT_ME:${notice.player.player}", messages.plain(locale, "notice.not-me"))
+        instance.retrieveUserById(to.id).await().openPrivateChannel().await()
+            .sendMessageEmbeds(embed.build()).addComponents(ActionRow.of(button)).await()
+    }
+
     override suspend fun notify(to: ChannelAccount, message: dev.roxandi.sentinel.api.channel.ChannelMessage) {
         val instance = jda ?: return
         val text = messages.plain(message.locale?.language, message.key, message.placeholders)
@@ -249,9 +267,10 @@ class DiscordChannel(
     override fun onButtonInteraction(event: ButtonInteractionEvent) {
         val parts = event.componentId.split(':', limit = 3)
         if (parts.size != 3 || parts[0] != COMPONENT_PREFIX) return
+        val ctx = context
+        if (parts[1] == NOT_ME && ctx != null) return reportNotMe(event, ctx, parts[2])
         val decision = decisionOf(parts[1])
         val challengeId = runCatching { ChallengeId(java.util.UUID.fromString(parts[2])) }.getOrNull()
-        val ctx = context
         if ((parts[1] == "ya" || parts[1] == "yn") && challengeId != null && ctx != null) {
             // Second-admin card: only an admin, and only the card in the service channel.
             if (event.channel.id != settings.serviceChannel || !isAdmin(event.member)) {
@@ -271,6 +290,26 @@ class DiscordChannel(
         ctx.submitDecision(challengeId, ChannelAccount(kind, event.user.id), decision)
         event.user.let { user ->
             ctx.scope.launch { runCatching { linkedRoles.refresh(ctx, user.id) } }
+        }
+    }
+
+    /** "It wasn't me": the core checks the link and freezes; the notice loses its button. */
+    private fun reportNotMe(event: ButtonInteractionEvent, ctx: ChannelContext, player: String) {
+        val uuid = runCatching { java.util.UUID.fromString(player) }.getOrNull()
+        if (uuid == null) {
+            event.reply(messages.plain(null, "prompt.invalid")).setEphemeral(true).queue()
+            return
+        }
+        event.deferEdit().queue()
+        ctx.scope.launch {
+            val locale = event.userLocale.locale.substringBefore('-')
+            if (!ctx.reportUnrecognizedLogin(uuid, ChannelAccount(kind, event.user.id))) {
+                event.hook.sendMessage(messages.plain(locale, "prompt.invalid")).setEphemeral(true).queue()
+                return@launch
+            }
+            val notice = event.message.embeds.firstOrNull()?.let { EmbedBuilder(it) } ?: EmbedBuilder()
+            notice.setColor(COLOR_DONE).setDescription(messages.plain(locale, "notice.frozen"))
+            event.hook.editOriginalEmbeds(notice.build()).setComponents(emptyList()).queue()
         }
     }
 
@@ -728,6 +767,9 @@ class DiscordChannel(
 
     private companion object {
         const val COMPONENT_PREFIX = "sn"
+
+        /** Button wire of "It wasn't me"; the third part is the player UUID, not a challenge. */
+        const val NOT_ME = "x"
         const val MODAL_LINK = "sn:link"
         const val MODAL_FREEZE = "sn:freeze:"
         val GUILD_ONLY_COMMANDS = setOf("link", "unlink", "recovery", "notifications", "sentinel")

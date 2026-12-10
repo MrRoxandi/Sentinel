@@ -25,6 +25,7 @@ import dev.roxandi.sentinel.api.channel.LinkingFlow
 import dev.roxandi.sentinel.api.channel.LinkedRoleSnapshot
 import dev.roxandi.sentinel.api.channel.SecondApprovalPrompt
 import dev.roxandi.sentinel.api.DeliveryRef
+import dev.roxandi.sentinel.api.LoginNotice
 import dev.roxandi.sentinel.api.channel.ChannelStorage
 import dev.roxandi.sentinel.api.addon.AuthIntegration
 import dev.roxandi.sentinel.api.channel.ChannelContext
@@ -159,6 +160,8 @@ class SentinelCore(
         channelQualified = { id -> qualifiedChannel(id) },
         fourEyes = { player -> fourEyesCheck(player) },
         geo = geo,
+        linkingAvailable = { channels.all().isNotEmpty() },
+        bypassed = { player -> bypasses[player]?.isAfter(clock.instant()) == true },
     )
     private val promptService = PromptService(channels, links, prompts, configProvider, clock) { player ->
         accounts.get(player)?.locale
@@ -166,6 +169,9 @@ class SentinelCore(
     private val linkService = LinkService(accounts, links, linkCodes, recoveryCodes, configProvider, clock)
     private val history = LoginHistory(audit)
     private val gates = ConcurrentHashMap<UUID, Deferred<GateResult>>()
+
+    // ponytail: in memory and per node; a restart or another proxy forgets the bypass.
+    private val bypasses = ConcurrentHashMap<PlayerId, Instant>()
     private val deciders = ConcurrentHashMap<ChallengeId, ChannelId>()
     private val secondPrompts = ConcurrentHashMap<ChallengeId, DeliveryRef>()
     private val integrations = ConcurrentHashMap<String, AuthIntegration>()
@@ -297,6 +303,15 @@ class SentinelCore(
 
     fun activeActors(): Long = actors.size()
 
+    /** The shared `/sentinel doctor` checks, including a live database round trip. */
+    suspend fun diagnose(messengers: dev.roxandi.sentinel.core.config.MessengersConfig): List<dev.roxandi.sentinel.core.doctor.Finding> {
+        val databaseError = runCatching { accounts.findByName("\u0000doctor") }
+            .exceptionOrNull()
+            ?.let { it.message ?: it::class.simpleName ?: "error" }
+        val statuses = channels.all().associate { it.id.value to it.status() }
+        return dev.roxandi.sentinel.core.doctor.Doctor.common(configProvider(), messengers, statuses, databaseError)
+    }
+
     fun channelStatuses(): Map<String, String> =
         channels.all().associate { it.id.value to it.status().name }
 
@@ -382,7 +397,7 @@ class SentinelCore(
                 return ResendResult.Cooldown((cooldown - elapsed).seconds.coerceAtLeast(1))
             }
         }
-        if (!promptService.send(state.challenge)) return ResendResult.NoChallenge
+        if (!promptService.send(state.challenge).reachable) return ResendResult.NoChallenge
         lastResend[player] = now
         return ResendResult.Sent
     }
@@ -421,6 +436,15 @@ class SentinelCore(
         }
         revoke(player, actor)
         auditAction(player, actor, "account.stolen", emptyMap())
+    }
+
+    /**
+     * Lets [player] in without a second factor until the window closes, for when every bot is
+     * down. Bans and freezes still apply; no session is issued.
+     */
+    suspend fun bypass(player: PlayerId, window: Duration, actor: String) {
+        bypasses[player] = clock.instant().plus(window)
+        auditAction(player, actor, "admin.bypass", mapOf("minutes" to window.toMinutes().toString()))
     }
 
     /** True when one of the player's links can confirm a login with a typed code. */
@@ -566,6 +590,10 @@ class SentinelCore(
             PlayerSession(it.id.toString(), it.network, it.trusted, it.lastSeenAt)
         }
 
+    /** When the longest-lived active session of the player ends; null without one. */
+    suspend fun sessionExpiry(player: PlayerId): Instant? =
+        sessions.listActive(player, clock.instant()).maxOfOrNull { it.expiresAt }
+
     suspend fun activeSessions(player: PlayerId): Int = sessions.listActive(player, clock.instant()).size
 
     private fun qualifiedChannel(id: ChannelId): Boolean {
@@ -617,13 +645,21 @@ class SentinelCore(
         is Effect.SendPrompts -> {
             metrics.inc("sentinel_challenges_total")
             val started = System.nanoTime()
-            val sent = promptService.send(effect.challenge)
+            val report = promptService.send(effect.challenge)
             metrics.observe("sentinel_prompt_delivery_millis", (System.nanoTime() - started) / 1_000_000)
-            if (sent && promptService.acceptsCode(player)) {
+            report.failed.forEach { metrics.inc("sentinel_prompt_failures_total") }
+            if (report.reachable) {
                 val conn = effect.challenge.connection
-                platform.tell(conn, messages.render(accounts.get(player)?.locale ?: conn.clientLocale, "waiting.code-hint"))
+                val locale = accounts.get(player)?.locale ?: conn.clientLocale
+                if (report.failed.isNotEmpty()) {
+                    val names = report.failed.joinToString(", ") { id ->
+                        messages.plain(locale, "channel.${id.value}").takeUnless { it == "channel.${id.value}" } ?: id.value
+                    }
+                    platform.tell(conn, messages.render(locale, "waiting.channel-unavailable", mapOf("channels" to names)))
+                }
+                if (promptService.acceptsCode(player)) platform.tell(conn, messages.render(locale, "waiting.code-hint"))
             }
-            if (sent) null else AuthEvent.PromptsFailed(effect.challenge.id)
+            if (report.reachable) null else AuthEvent.PromptsFailed(effect.challenge.id)
         }
 
         is Effect.ClosePrompts -> {
@@ -660,6 +696,7 @@ class SentinelCore(
                 ttlMillis = ttl.toMillis(),
                 maxPerAccount = cfg.sessions.maxPerAccount,
                 country = effect.challenge.country,
+                address = Networks.display(conn.address),
             )
             if (granted != null) {
                 metrics.inc("sentinel_sessions_granted_total")
@@ -678,10 +715,44 @@ class SentinelCore(
 
         is Effect.TouchSession -> {
             val now = clock.instant()
-            sessions.touch(effect.sessionId, now)
+            sessions.touch(effect.sessionId, now, effect.address)
             val cfg = configProvider()
             if (cfg.sessions.sliding) {
                 sessions.extend(effect.sessionId, now.plus(cfg.sessions.duration))
+            }
+            null
+        }
+
+        is Effect.NotifyNewAddress -> {
+            val cfg = configProvider()
+            val conn = effect.conn
+            val locale = accounts.get(player)?.locale
+                ?: conn.clientLocale.takeIf { cfg.localization.useClientLocale }
+                ?: cfg.localization.defaultLocale
+            val notice = LoginNotice(
+                player = PlayerRef(player.value, conn.username),
+                maskedAddress = if (cfg.security.maskAddressInPrompts) {
+                    Networks.masked(conn.address)
+                } else {
+                    Networks.display(conn.address)
+                },
+                geo = effect.country,
+                server = conn.targetServer,
+                client = conn.clientBrand,
+                at = clock.instant(),
+                locale = java.util.Locale.forLanguageTag(locale),
+            )
+            links.forPlayer(player).filter { it.notify }.forEach { link ->
+                val channel = channels.get(link.channel)
+                if (channel == null || Capability.NOTIFICATIONS !in channel.capabilities) return@forEach
+                // Launched: the player is already in, a slow messenger must not hold the actor.
+                scope.launch {
+                    runCatching {
+                        withTimeoutOrNull(NOTICE_TIMEOUT_MS) {
+                            channel.deliverNotice(ChannelAccount(link.channel, link.externalId), notice)
+                        }
+                    }.warnOnFailure { "Login notice through ${link.channel} failed" }
+                }
             }
             null
         }
@@ -795,6 +866,22 @@ class SentinelCore(
         }
     }
 
+    /** "It wasn't me" on a login notice: freezes the account, but only for a linked [from]. */
+    suspend fun reportUnrecognizedLogin(player: PlayerId, from: ChannelAccount): Boolean {
+        val linked = links.findByExternal(from.channel, from.id).any { it.player == player }
+        if (!linked) {
+            Log.warn("Ignored a login report from ${from.channel}:${from.id}, which is not linked to that player")
+            return false
+        }
+        val reason = messages.plain(
+            accounts.get(player)?.locale,
+            "notice.freeze-reason",
+            mapOf("channel" to from.channel.value),
+        )
+        setFrozen(player, true, "channel:${from.channel.value}:${from.id}", reason)
+        return true
+    }
+
     suspend fun closeStalePrompts() = promptService.closeStale()
 
     suspend fun close() {
@@ -842,6 +929,7 @@ class SentinelCore(
             setFrozen(PlayerId(ref.player), frozen, actor ?: "channel:${ref.name}", reason)
             true
         },
+        reportLogin = { player, from -> reportUnrecognizedLogin(PlayerId(player), from) },
         snapshot = { ref ->
             val id = PlayerId(ref.player)
             val playerLinks = links.forPlayer(id)
@@ -856,6 +944,7 @@ class SentinelCore(
 
     private companion object {
         const val CHANNEL_START_TIMEOUT_MS = 20_000L
+        const val NOTICE_TIMEOUT_MS = 10_000L
     }
 
     suspend fun auditAction(

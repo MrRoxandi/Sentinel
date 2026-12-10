@@ -15,6 +15,7 @@ import dev.roxandi.sentinel.core.model.CloseReason
 import dev.roxandi.sentinel.core.model.ConnectionInfo
 import dev.roxandi.sentinel.core.model.Effect
 import dev.roxandi.sentinel.core.model.PlayerId
+import dev.roxandi.sentinel.core.net.Networks
 import dev.roxandi.sentinel.core.policy.FailurePolicy
 import dev.roxandi.sentinel.core.policy.Policies
 import java.net.InetAddress
@@ -83,13 +84,34 @@ class AuthReducerTest {
     }
 
     @Test
+    fun `a bypass releases the player without a session and audits it`() {
+        val c = conn()
+        val result = reducer.reduce(AuthState.Checking(c), AuthEvent.Checked(c, CheckVerdict.Bypassed))
+        assertEquals(AuthState.Verified::class, result.state::class)
+        assertTrue(result.effects.contains(Effect.Release(c)))
+        assertTrue(result.effects.none { it is Effect.GrantSession })
+        assertTrue(result.effects.any { it is Effect.Audit && it.action == "login.bypass" })
+    }
+
+    @Test
     fun `valid session releases and touches the session`() {
         val c = conn()
         val id = UUID.randomUUID()
         val result = reducer.reduce(AuthState.Checking(c), AuthEvent.Checked(c, CheckVerdict.ValidSession(id, "203.0.113.0/24")))
         assertTrue(result.effects.contains(Effect.Release(c)))
-        assertTrue(result.effects.contains(Effect.TouchSession(id)))
+        assertTrue(result.effects.contains(Effect.TouchSession(id, Networks.display(c.address))))
         assertTrue(result.effects.any { it is Effect.Audit && it.action == "login.session" })
+        assertTrue(result.effects.none { it is Effect.NotifyNewAddress })
+    }
+
+    @Test
+    fun `a session login from a new address releases and sends a notice`() {
+        val c = conn()
+        val verdict = CheckVerdict.ValidSession(UUID.randomUUID(), "203.0.113.0/24", newAddress = true, country = "DE")
+        val result = reducer.reduce(AuthState.Checking(c), AuthEvent.Checked(c, verdict))
+        assertTrue(result.state is AuthState.Verified)
+        assertTrue(result.effects.contains(Effect.Release(c)))
+        assertTrue(result.effects.contains(Effect.NotifyNewAddress(c, "DE")))
     }
 
     @Test

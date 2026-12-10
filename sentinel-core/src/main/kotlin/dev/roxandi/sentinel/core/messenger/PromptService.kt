@@ -25,7 +25,9 @@ import java.time.Instant
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.async
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -52,6 +54,9 @@ data class Delivery(
     val prompt: LoginPrompt,
 )
 
+/** What [PromptService.send] achieved: [failed] lists linked channels that got no card. */
+data class DeliveryReport(val reachable: Boolean, val failed: List<ChannelId> = emptyList())
+
 /**
  * Sends a login card to every linked channel and closes it once the decision is known.
  *
@@ -71,7 +76,7 @@ class PromptService(
 
     fun ownerOf(challengeId: ChallengeId): dev.roxandi.sentinel.core.model.PlayerId? = owners[challengeId]
 
-    suspend fun send(challenge: Challenge): Boolean = coroutineScope {
+    suspend fun send(challenge: Challenge): DeliveryReport = coroutineScope {
         owners[challenge.id] = challenge.connection.playerId
         val cfg = config()
         val linked = links.forPlayer(challenge.connection.playerId).filter { it.notify }
@@ -107,18 +112,14 @@ class PromptService(
                 null
             } else {
                 async {
-                    runCatching {
-                        withTimeoutOrNull(DELIVERY_TIMEOUT_MS) {
-                            val account = ChannelAccount(link.channel, link.externalId)
-                            channel.deliver(account, prompt)?.let { Delivery(link.channel, account, it, prompt) }
-                        }
-                    }
-                        .warnOnFailure { "Card for ${prompt.player} could not be sent through ${link.channel}" }
-                        .getOrNull()
+                    val account = ChannelAccount(link.channel, link.externalId)
+                    withTimeoutOrNull(DELIVERY_TIMEOUT_MS) { deliverWithRetry(channel, account, prompt) }
+                        ?.let { Delivery(link.channel, account, it, prompt) }
                         .also { Log.debug("prompt") { "${prompt.player} ${link.channel} delivered=${it != null}" } }
                 }
             }
         }.mapNotNull { it }.awaitAll().filterNotNull()
+        val failed = linked.map { it.channel }.distinct() - results.map { it.channel }.toSet()
 
         results.forEach { delivery ->
             journal.record(
@@ -139,7 +140,30 @@ class PromptService(
             owners.remove(challenge.id)
             Log.warn("No channel could reach ${prompt.player}; failure-policy.messengers applies")
         }
-        reachable
+        DeliveryReport(reachable, failed)
+    }
+
+    /**
+     * A thrown error is usually a network problem or a blocked API, so it is retried with a
+     * growing pause; a null answer is the channel's own "cannot deliver" and is final.
+     */
+    private suspend fun deliverWithRetry(channel: AuthChannel, account: ChannelAccount, prompt: LoginPrompt): DeliveryRef? {
+        RETRY_PAUSES_MS.forEachIndexed { attempt, pause ->
+            delay(pause)
+            try {
+                return channel.deliver(account, prompt)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val last = attempt == RETRY_PAUSES_MS.lastIndex
+                if (last) {
+                    Log.warn("Card for ${prompt.player} could not be sent through ${channel.id}: $e")
+                } else {
+                    Log.debug("prompt") { "${channel.id} attempt ${attempt + 1} failed: $e" }
+                }
+            }
+        }
+        return null
     }
 
     suspend fun acceptsCode(player: dev.roxandi.sentinel.core.model.PlayerId): Boolean =
@@ -188,6 +212,7 @@ class PromptService(
 
     private companion object {
         const val DELIVERY_TIMEOUT_MS = 10_000L
+        val RETRY_PAUSES_MS = listOf(0L, 1_000L, 3_000L)
         const val CONCLUDE_TIMEOUT_MS = 5_000L
     }
 }

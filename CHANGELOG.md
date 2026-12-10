@@ -6,6 +6,41 @@ All notable changes to Sentinel are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Observation mode: while no channel is loaded, nobody is locked out and the log names the
+  players who would have to link. A messenger enabled without a token is not started.
+- `sentinel bypass <player> <minutes>`, a console-only emergency login, audited.
+- `/sentinel doctor` checks the database, tokens, channels, policies, where players wait,
+  forwarding, the login dialog and primary auth.
+- `preset: small-server | network | strict`; the generated `config.yml` is about 30 lines
+  and `config.reference.yml` lists every key.
+- `authentication.staff-only`: only players in `required-for` are ever challenged.
+- Card delivery is retried, and the player is told which messenger could not be reached.
+- `SentinelLoginApprovedEvent` and `SentinelLoginDeniedEvent` on Velocity and Paper.
+- PlaceholderAPI placeholders on Paper: `%sentinel_linked%`, `%sentinel_channels%`,
+  `%sentinel_session_expires%`, `%sentinel_verified%`.
+- `sentinel migrate <type>` copies the database to another storage type.
+- bStats server count, off with `metrics.bstats: false`.
+- Reproducible jars and SHA-256 sums in releases.
+- Folia support: the Paper jar loads on Folia and does player work through region-aware
+  schedulers.
+- Security policy, threat model, supported versions, Russian README, issue templates.
+- Storage tests on real PostgreSQL and MariaDB servers (Testcontainers); CI builds on JDK 21
+  and 25.
+- Login notices: a login through a session from an address it was not last used from
+  sends a silent notice to the linked messengers, with an "It wasn't me" button that
+  freezes the account (`sessions.notify-new-address`, schema v7).
+
+### Fixed
+
+- A config.yml without `authentication.failure-policy.messengers` failed to load.
+- A role condition comparing a placeholder with a non-numeric value aborted the role sync.
+- Migrations on PostgreSQL and MariaDB released the schema lock before committing, so a
+  second node starting at the same time could apply them again.
+- On MariaDB and MySQL a node that waited 30 s for the schema lock migrated without it; it
+  now stops with an error instead.
+
 ## [2.1.0] - 2026-12-08
 
 ### Added

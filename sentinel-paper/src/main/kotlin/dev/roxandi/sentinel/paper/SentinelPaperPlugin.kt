@@ -14,7 +14,10 @@ import dev.roxandi.sentinel.core.auth.DiscordAccess
 import dev.roxandi.sentinel.core.auth.TwoFactorRequirement
 import dev.roxandi.sentinel.core.config.ConfigLoader
 import dev.roxandi.sentinel.core.config.ConfigProblem
+import dev.roxandi.sentinel.core.config.MessengersConfig
 import dev.roxandi.sentinel.core.config.MessengersConfigLoader
+import dev.roxandi.sentinel.core.doctor.Finding
+import dev.roxandi.sentinel.core.doctor.Severity
 import dev.roxandi.sentinel.core.config.SentinelConfig
 import dev.roxandi.sentinel.core.locale.MessageLoader
 import dev.roxandi.sentinel.core.locale.Messages
@@ -30,7 +33,9 @@ import dev.roxandi.sentinel.storage.ApprovalRepository
 import dev.roxandi.sentinel.storage.AuditRepository
 import dev.roxandi.sentinel.storage.BanRepository
 import dev.roxandi.sentinel.storage.ChannelDataRepository
+import dev.roxandi.sentinel.core.config.StorageType
 import dev.roxandi.sentinel.storage.ClusterStoreRepository
+import dev.roxandi.sentinel.storage.DatabaseCopy
 import dev.roxandi.sentinel.storage.LinkCodeRepository
 import dev.roxandi.sentinel.storage.LinkRepository
 import dev.roxandi.sentinel.storage.Migrator
@@ -38,6 +43,9 @@ import dev.roxandi.sentinel.storage.PromptRepository
 import dev.roxandi.sentinel.storage.RecoveryCodeRepository
 import dev.roxandi.sentinel.storage.SentinelDatabase
 import dev.roxandi.sentinel.storage.SessionRepository
+import dev.roxandi.sentinel.api.SentinelEvent
+import dev.roxandi.sentinel.paper.event.SentinelLoginApprovedEvent
+import dev.roxandi.sentinel.paper.event.SentinelLoginDeniedEvent
 import dev.roxandi.sentinel.telegram.TelegramChannel
 import dev.roxandi.sentinel.vk.VkChannel
 import java.time.Clock
@@ -81,6 +89,7 @@ class SentinelPaperPlugin : JavaPlugin() {
     lateinit var platform: PaperPlatform
         private set
 
+    private var messengers = MessengersConfig()
     private lateinit var addonManager: AddonManager
     private var clusterCoordinator: ClusterCoordinator? = null
     private var geoProvider: MaxMindGeoProvider? = null
@@ -109,8 +118,8 @@ class SentinelPaperPlugin : JavaPlugin() {
             loaded.problems.forEach { logger.severe("  $it") }
             return
         }
-        configRef.set(loaded.config!!)
-        val cfg = config()
+        val cfg = loaded.config ?: return
+        configRef.set(cfg)
         Log.debugEnabled = cfg.debug
 
         val store = try {
@@ -141,10 +150,10 @@ class SentinelPaperPlugin : JavaPlugin() {
             val online = server.getPlayer(player.value) ?: return@TwoFactorRequirement false
             cfg.authentication.requiredFor.permissions.any { online.hasPermission(it) }
         }
-        val messengers = MessengersConfigLoader(dataFolder.toPath()).load()
+        messengers = MessengersConfigLoader(dataFolder.toPath()).load()
         Startup.report(cfg, messengers, needsWaitingServer = false)
         if (cfg.cluster.enabled) logger.warning("cluster.enabled has no effect on Paper")
-        val discord = if (messengers.discord.enabled) DiscordChannel(messengers.discord, messages) else null
+        val discord = if (messengers.discord.enabled && messengers.discord.token.isNotBlank()) DiscordChannel(messengers.discord, messages) else null
         val discordAccess = DiscordAccess { player, guild, role ->
             val link = links.forPlayer(player).firstOrNull { it.channel == ChannelId.DISCORD }
             if (link == null || discord == null) false else discord.hasRole(guild, link.externalId, role)
@@ -181,6 +190,13 @@ class SentinelPaperPlugin : JavaPlugin() {
                 MetricsServer(core.metrics, cfg.metrics.bind, cfg.metrics.port, cfg.metrics.path)
             }.onFailure { logger.warning("Metrics endpoint failed to start: ${it.message}") }.getOrNull()
         }
+        if (cfg.metrics.bstats) {
+            runCatching {
+                org.bstats.bukkit.Metrics(this, BSTATS_ID).addCustomChart(
+                    org.bstats.charts.SimplePie("storage") { cfg.storage.type.name.lowercase() },
+                )
+            }
+        }
         core.installApi()
         AuthMeBridge.detect(this)?.let {
             core.registerIntegration(it)
@@ -203,10 +219,10 @@ class SentinelPaperPlugin : JavaPlugin() {
         val channels = buildList {
             val disabled = cfg.channels.disabled
             discord?.takeUnless { ChannelId.DISCORD in disabled }?.let(::add)
-            if (messengers.telegram.enabled && ChannelId.TELEGRAM !in disabled) {
+            if (messengers.telegram.enabled && messengers.telegram.token.isNotBlank() && ChannelId.TELEGRAM !in disabled) {
                 add(TelegramChannel(messengers.telegram, messages))
             }
-            if (messengers.vk.enabled && ChannelId.VK !in disabled) add(VkChannel(messengers.vk, messages))
+            if (messengers.vk.enabled && messengers.vk.token.isNotBlank() && ChannelId.VK !in disabled) add(VkChannel(messengers.vk, messages))
         }
         val coordinator = clusterCoordinator
         if (coordinator == null) {
@@ -221,6 +237,35 @@ class SentinelPaperPlugin : JavaPlugin() {
                 }
             }
             scope.launch { core.closeStalePrompts() }
+        }
+        val placeholders = if (server.pluginManager.getPlugin("PlaceholderAPI") != null) {
+            PlaceholderBridge(this).also {
+                it.register()
+                logger.info("PlaceholderAPI placeholders registered")
+            }
+        } else {
+            null
+        }
+        scope.launch {
+            core.sentinelEvents.collect { event ->
+                when (event) {
+                    is SentinelEvent.Linked -> placeholders?.invalidate(event.player)
+                    is SentinelEvent.Unlinked -> placeholders?.invalidate(event.player)
+                    is SentinelEvent.SessionsRevoked -> placeholders?.invalidate(event.player)
+                    else -> Unit
+                }
+                when (event) {
+                    is SentinelEvent.LoginApproved -> {
+                        placeholders?.invalidate(event.player)
+                        server.pluginManager.callEvent(SentinelLoginApprovedEvent(event.player, event.via.value))
+                    }
+
+                    is SentinelEvent.LoginDenied ->
+                        server.pluginManager.callEvent(SentinelLoginDeniedEvent(event.player, event.via.value, event.banned))
+
+                    else -> Unit
+                }
+            }
         }
         scope.launch {
             while (scope.isActive) {
@@ -242,6 +287,24 @@ class SentinelPaperPlugin : JavaPlugin() {
         if (::scope.isInitialized) scope.cancel()
     }
 
+    /** Copies the running database into the one `storage` describes with [type]; console only. */
+    suspend fun migrateTo(type: StorageType): Int {
+        val source = database ?: error("no database is open")
+        val current = config().storage
+        require(type != current.type) { "storage.type is already ${type.name.lowercase()}" }
+        return withContext(Dispatchers.IO) {
+            SentinelDatabase.open(current.copy(type = type), dataFolder.toPath()).use { DatabaseCopy.copy(source, it) }.values.sum()
+        }
+    }
+
+    suspend fun diagnose(): List<Finding> = buildList {
+        addAll(core.diagnose(messengers))
+        add(if (dialogsSupported()) Finding(Severity.OK, "dialog-ok") else Finding(Severity.WARN, "dialog-fallback"))
+        val primary = core.integrations().keys
+        primary.forEach { add(Finding(Severity.OK, "integration", mapOf("name" to it))) }
+        if (!server.onlineMode && primary.isEmpty()) add(Finding(Severity.WARN, "offline-unprotected"))
+    }
+
     fun send(source: CommandSender, key: String, placeholders: Map<String, String> = emptyMap()) {
         val player = source as? Player
         val locale = player?.locale()?.language?.takeIf { config().localization.useClientLocale }
@@ -251,9 +314,10 @@ class SentinelPaperPlugin : JavaPlugin() {
 
     suspend fun reload(): List<ConfigProblem>? {
         val result = withContext(Dispatchers.IO) { configLoader.load() }
-        if (!result.ok) return result.problems
-        configRef.set(result.config!!)
-        Log.debugEnabled = result.config!!.debug
+        val config = result.config
+        if (!result.ok || config == null) return result.problems
+        configRef.set(config)
+        Log.debugEnabled = config.debug
         Log.info("Configuration reloaded")
         return null
     }
@@ -275,11 +339,5 @@ class SentinelPaperPlugin : JavaPlugin() {
 
 }
 
-
-
-
-
-
-
-
-
+/** bstats.org plugin id of Sentinel-Paper. */
+private const val BSTATS_ID = 35960

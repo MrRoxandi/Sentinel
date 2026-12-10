@@ -10,6 +10,7 @@ import dev.roxandi.sentinel.api.channel.LinkResult
 import dev.roxandi.sentinel.api.channel.LinkingFlow
 import dev.roxandi.sentinel.core.CodeResult
 import dev.roxandi.sentinel.core.ResendResult
+import dev.roxandi.sentinel.core.doctor.Severity
 import dev.roxandi.sentinel.core.model.PlayerId
 import dev.roxandi.sentinel.core.net.Networks
 import dev.roxandi.sentinel.core.port.BanRecord
@@ -77,7 +78,7 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
                         ?.deepLink?.invoke(code)
                         ?.let { plugin.send(sender, "link.open", mapOf("url" to it)) }
                 } else {
-                    when (val result = plugin.core.completeLinkFromGame(PlayerId(player.uniqueId), player.name, arg!!)) {
+                    when (val result = plugin.core.completeLinkFromGame(PlayerId(player.uniqueId), player.name, arg)) {
                         is LinkResult.Linked -> {
                             plugin.send(
                                 sender,
@@ -375,6 +376,48 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
                 }
             }
 
+            "bypass" -> plugin.scope.launch {
+                if (sender is Player) return@launch plugin.send(sender, "command.console-only")
+                val name = args.getOrNull(1)
+                val minutes = args.getOrNull(2)?.toLongOrNull()?.takeIf { it in 1..1440L }
+                if (name == null || minutes == null) {
+                    return@launch plugin.send(sender, "command.invalid-usage", mapOf("usage" to plugin.plain(sender, "command.usage.bypass")))
+                }
+                val target = plugin.core.playerByName(name)
+                    ?: return@launch plugin.send(sender, "command.player-not-found", mapOf("player" to name))
+                plugin.core.bypass(PlayerId(target.player), java.time.Duration.ofMinutes(minutes), "console")
+                plugin.send(sender, "admin.bypass-done", mapOf("player" to target.name, "minutes" to minutes.toString()))
+            }
+
+            "doctor" -> plugin.scope.launch {
+                val findings = plugin.diagnose()
+                plugin.send(sender, "doctor.header")
+                findings.forEach { plugin.send(sender, "doctor.${it.key}", it.placeholders) }
+                plugin.send(
+                    sender,
+                    "doctor.summary",
+                    mapOf(
+                        "errors" to findings.count { it.severity == Severity.ERROR }.toString(),
+                        "warnings" to findings.count { it.severity == Severity.WARN }.toString(),
+                    ),
+                )
+            }
+
+            "migrate" -> plugin.scope.launch {
+                if (sender is Player) return@launch plugin.send(sender, "command.console-only")
+                val type = dev.roxandi.sentinel.core.config.StorageType.entries
+                    .firstOrNull { it.name.equals(args.getOrNull(1), ignoreCase = true) }
+                    ?: return@launch plugin.send(sender, "command.invalid-usage", mapOf("usage" to plugin.plain(sender, "command.usage.migrate")))
+                val name = type.name.lowercase()
+                plugin.send(sender, "admin.migrate-started", mapOf("type" to name))
+                runCatching { plugin.migrateTo(type) }
+                    .onSuccess { plugin.send(sender, "admin.migrate-done", mapOf("type" to name, "count" to it.toString())) }
+                    .onFailure {
+                        Log.error("Database copy to $name failed", it)
+                        plugin.send(sender, "admin.migrate-failed", mapOf("reason" to (it.message ?: it::class.simpleName.orEmpty())))
+                    }
+            }
+
             "roles" -> plugin.send(sender, "command.internal-error")
             else -> plugin.send(sender, "command.unknown-subcommand", mapOf("input" to sub))
         }
@@ -387,7 +430,7 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
         args: Array<String>,
     ): List<String> = when (command.name.lowercase()) {
         "sentinel" -> if (args.size == 1) {
-            listOf("reload", "debug", "status", "revoke", "info", "ban", "unban", "bans", "audit", "freeze", "unfreeze", "stolen")
+            listOf("reload", "debug", "status", "doctor", "revoke", "info", "ban", "unban", "bans", "audit", "freeze", "unfreeze", "stolen", "bypass", "migrate")
                 .filter { it.startsWith(args[0].lowercase()) }
         } else {
             emptyList()

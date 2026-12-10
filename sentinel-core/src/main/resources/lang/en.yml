@@ -18,6 +18,7 @@ channel:
 
 command:
   player-only: "<prefix><red>This command can only be used in game."
+  console-only: "<prefix><red>This command can only be used from the server console."
   no-permission: "<prefix><red>You don't have permission to use this command."
   guild-not-allowed: "<prefix><red>Account changes are only allowed from the configured Discord servers."
   unknown-subcommand: "<prefix><red>Unknown subcommand <white><input></white>."
@@ -32,7 +33,7 @@ command:
     code: "/2fa code <digits>"
     recover: "/2fa recover <code>"
     resend: "/2fa resend"
-    admin: "/sentinel <reload|status|revoke|info|ban|unban|bans|roles>"
+    admin: "/sentinel <reload|status|doctor|revoke|info|ban|unban|bans|roles|bypass>"
     roles: "/sentinel roles sync [player]"
     revoke: "/sentinel revoke <player>"
     info: "/sentinel info <player>"
@@ -40,6 +41,8 @@ command:
     unban: "/sentinel unban <ip|cidr>"
     network: "ip or cidr"
     lang: "/2fa lang <en|ru>"
+    bypass: "sentinel bypass <player> <minutes 1-1440>"
+    migrate: "sentinel migrate <sqlite|h2|mariadb|mysql|postgresql>"
   reload:
     done: "<prefix><green>Configuration reloaded. Applied: <white><applied></white>."
     restart-required: "<prefix><yellow>Restart required for: <white><pending></white>."
@@ -80,10 +83,11 @@ auth:
   timeout: "<prefix><red>The confirmation request expired. Reconnect to try again."
   unavailable: "<prefix><red>Sentinel is temporarily unavailable. Try again later."
   revoked: "<prefix><red>Your sessions were revoked. Reconnect to log in again."
-  no-channel: "<prefix><red>The request could not be delivered to any of your channels.<newline><gray>Open the bot, allow direct messages and reconnect."
+  no-channel: "<prefix><red>The request could not be delivered to any of your channels.<newline><gray>Open the bot, allow direct messages and reconnect. If the messenger is blocked in your region, link a second channel once you are back in."
   grant-failed: "<prefix><red>Could not save the session. Please try again."
 
 waiting:
+  channel-unavailable: "<prefix><yellow><white><channels></white> could not be reached; the request went to your other channels."
   code-hint: "<prefix><gray>You can also type <white>/2fa code 123456</white> from your authenticator app."
   code-accepted: "<prefix><green>Code accepted."
   code-invalid: "<prefix><red>Wrong or already used code."
@@ -129,6 +133,14 @@ prompt:
   second-denied: "Denied by a second admin"
   decided-elsewhere: "Already decided in another channel"
 
+# Sent when a session lets a player in from a new address; nothing waits for an answer.
+notice:
+  title: "Login from a new address"
+  time: "Time"
+  not-me: "It wasn't me"
+  frozen: "The account is frozen and every session has ended. Change your password, then unfreeze it with /unfreeze."
+  freeze-reason: "Login reported as not yours via <channel>"
+
 session:
   header: "<prefix><gray>Active sessions: <white><count></white>"
   trusted: "trusted"
@@ -166,7 +178,9 @@ history:
     login.banned: "Banned"
     login.frozen: "Frozen"
     login.grant-failed: "Grant failed"
+    login.bypass: "Emergency bypass"
     sessions.revoked: "Sessions revoked"
+    account.frozen: "Account frozen"
 
 status:
   header: "<prefix><gray>2FA status for <white><player></white>"
@@ -206,10 +220,36 @@ admin:
   addons-none: "<prefix><gray>No addons are installed."
   freeze-done: "<prefix><green>Account <white><player></white> frozen."
   unfreeze-done: "<prefix><green>Account <white><player></white> unfrozen."
+  migrate-started: "<prefix><gray>Copying the database to <white><type></white>..."
+  migrate-done: "<prefix><green>Copied <white><count></white> rows to <white><type></white>. Set <white>storage.type: <type></white> in config.yml and restart."
+  migrate-failed: "<prefix><red>Copy failed, the current database is untouched: <white><reason></white>"
+  bypass-done: "<prefix><yellow><white><player></white> may log in without a second factor for <white><minutes></white> min. This is recorded in the audit log."
   stolen-done: "<prefix><green>Account <white><player></white> marked stolen: sessions revoked, network banned."
   roles-synced: "<prefix><green>Roles synced for <white><player></white>: <green>+<added></green> / <red>-<removed></red>."
   audit-header: "<prefix><gray>Recent events for <white><player></white>:"
   audit-entry: "<gray><date> <white><action></white> <dark_gray>by</dark_gray> <white><actor></white>"
+
+doctor:
+  header: "<prefix><gray>Sentinel doctor"
+  summary: "<gray>Errors: <white><errors></white>, warnings: <white><warnings></white>."
+  database-ok: "<green>OK</green> <gray>Database <white><type></white> answers."
+  database-failed: "<red>ERROR</red> <gray>Database <white><type></white> does not answer: <white><reason></white>. Check <white>storage</white> in config.yml."
+  token-missing: "<red>ERROR</red> <gray><white><channel></white> is enabled in messengers.yml without a token (is the environment variable set?)."
+  observation: "<yellow>WARN</yellow> <gray>No channel is loaded: observation mode, nobody is held. Enable a bot in messengers.yml and give it a token."
+  channel-ok: "<green>OK</green> <gray><white><channel></white> is connected."
+  channel-down: "<red>ERROR</red> <gray><white><channel></white> is <white><status></white>. Check the token and the bot permissions (Discord: the server members intent); the log has the reason."
+  auth-disabled: "<yellow>WARN</yellow> <gray>authentication.enabled is false: nobody is asked for a second factor."
+  policy-allow: "<yellow>WARN</yellow> <gray><white><path></white> is allow: players get in when that dependency fails."
+  four-eyes: "<red>ERROR</red> <gray>four-eyes needs discord.service-channel and discord.admin-roles in messengers.yml; those logins fail."
+  hold-limbo: "<green>OK</green> <gray>LimboAPI holds challenged players inside the proxy."
+  hold-server: "<green>OK</green> <gray>Challenged players wait on <white><server></white>."
+  hold-missing: "<red>ERROR</red> <gray>No place to hold a challenged player: install LimboAPI or set authentication.waiting-server to a server from velocity.toml."
+  forwarding-ok: "<green>OK</green> <gray>Player info forwarding: <white><mode></white>."
+  forwarding-none: "<yellow>WARN</yellow> <gray>player-info-forwarding-mode is none: backends see the proxy address and offline UUIDs. Use modern."
+  offline-unprotected: "<yellow>WARN</yellow> <gray>Offline mode without LimboAuth or AuthMe: anyone can join under any name, and Sentinel protects only linked accounts."
+  integration: "<green>OK</green> <gray>Primary authentication: <white><name></white>."
+  dialog-ok: "<green>OK</green> <gray>Challenged players wait in the login dialog."
+  dialog-fallback: "<yellow>WARN</yellow> <gray>This server has no dialogs (before 1.21.7): challenged players wait frozen in the world."
 
 # Reasons written to sentinel_bans and shown by the admin commands.
 ban:

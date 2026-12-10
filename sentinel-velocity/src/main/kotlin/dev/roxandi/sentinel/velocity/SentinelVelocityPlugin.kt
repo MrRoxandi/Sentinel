@@ -24,7 +24,10 @@ import dev.roxandi.sentinel.core.auth.TwoFactorRequirement
 import dev.roxandi.sentinel.core.auth.DiscordAccess
 import dev.roxandi.sentinel.core.config.ConfigLoader
 import dev.roxandi.sentinel.core.config.ConfigProblem
+import dev.roxandi.sentinel.core.config.MessengersConfig
 import dev.roxandi.sentinel.core.config.MessengersConfigLoader
+import dev.roxandi.sentinel.core.doctor.Finding
+import dev.roxandi.sentinel.core.doctor.Severity
 import dev.roxandi.sentinel.core.config.RolesConfig
 import dev.roxandi.sentinel.core.config.RolesConfigLoader
 import dev.roxandi.sentinel.core.config.SentinelConfig
@@ -48,6 +51,7 @@ import dev.roxandi.sentinel.storage.AuditRepository
 import dev.roxandi.sentinel.storage.BanRepository
 import dev.roxandi.sentinel.storage.ChannelDataRepository
 import dev.roxandi.sentinel.storage.ClusterStoreRepository
+import dev.roxandi.sentinel.storage.DatabaseCopy
 import dev.roxandi.sentinel.storage.LinkCodeRepository
 import dev.roxandi.sentinel.storage.LinkRepository
 import dev.roxandi.sentinel.storage.Migrator
@@ -57,6 +61,8 @@ import dev.roxandi.sentinel.storage.RoleGrantRepository
 import dev.roxandi.sentinel.storage.SentinelDatabase
 import dev.roxandi.sentinel.storage.SessionRepository
 import dev.roxandi.sentinel.telegram.TelegramChannel
+import dev.roxandi.sentinel.velocity.event.SentinelLoginApprovedEvent
+import dev.roxandi.sentinel.velocity.event.SentinelLoginDeniedEvent
 import dev.roxandi.sentinel.vk.VkChannel
 import java.nio.file.Path
 import java.time.Clock
@@ -84,6 +90,7 @@ class SentinelVelocityPlugin @Inject constructor(
     val proxy: ProxyServer,
     private val logger: Logger,
     @DataDirectory private val dataDir: Path,
+    private val bstats: org.bstats.velocity.Metrics.Factory,
 ) {
     lateinit var scope: CoroutineScope
         private set
@@ -108,6 +115,8 @@ class SentinelVelocityPlugin @Inject constructor(
 
     lateinit var addons: List<LoadedAddon>
         private set
+
+    private var messengers = MessengersConfig()
 
     private lateinit var addonManager: AddonManager
     private var clusterCoordinator: ClusterCoordinator? = null
@@ -143,8 +152,8 @@ class SentinelVelocityPlugin @Inject constructor(
             loaded.problems.forEach { logger.error("  {}", it.toString()) }
             return
         }
-        configRef.set(loaded.config!!)
-        val cfg = config()
+        val cfg = loaded.config ?: return
+        configRef.set(cfg)
         Log.debugEnabled = cfg.debug
 
         val store = try {
@@ -186,7 +195,7 @@ class SentinelVelocityPlugin @Inject constructor(
             required.permissions.any { online.hasPermission(it) } ||
                 luckPerms.groups(player).any { it in required.groups }
         }
-        val messengers = MessengersConfigLoader(dataDir).load()
+        messengers = MessengersConfigLoader(dataDir).load()
         // Without the virtual limbo, challenged players need a real backend to wait on.
         Startup.report(cfg, messengers, needsWaitingServer = virtualLimbo == null)
         val waiting = cfg.authentication.waitingServer
@@ -195,7 +204,7 @@ class SentinelVelocityPlugin @Inject constructor(
         } else if (waiting != null && proxy.getServer(waiting).isEmpty) {
             logger.warn("Waiting server '{}' is not in velocity.toml: challenged players are disconnected", waiting)
         }
-        val discordChannel = if (messengers.discord.enabled) DiscordChannel(messengers.discord, messages) else null
+        val discordChannel = if (messengers.discord.enabled && messengers.discord.token.isNotBlank()) DiscordChannel(messengers.discord, messages) else null
         val discordAccess = DiscordAccess { player, guild, role ->
             val link = links.forPlayer(player).firstOrNull { it.channel == ChannelId.DISCORD }
             if (link == null || discordChannel == null) false else discordChannel.hasRole(guild, link.externalId, role)
@@ -267,6 +276,13 @@ class SentinelVelocityPlugin @Inject constructor(
                 MetricsServer(core.metrics, cfg.metrics.bind, cfg.metrics.port, cfg.metrics.path)
             }.onFailure { logger.warn("Metrics endpoint failed to start", it) }.getOrNull()
         }
+        if (cfg.metrics.bstats) {
+            runCatching {
+                bstats.make(this, BSTATS_ID).addCustomChart(
+                    org.bstats.charts.SimplePie("storage") { cfg.storage.type.name.lowercase() },
+                )
+            }.onFailure { logger.debug("bStats did not start", it) }
+        }
         core.installApi()
         LimboAuthBridge.detect(proxy, logger)?.let { core.registerIntegration(it) }
         addonManager = AddonManager(dataDir, core)
@@ -287,10 +303,10 @@ class SentinelVelocityPlugin @Inject constructor(
         val disabled = cfg.channels.disabled
         val channels = buildList {
             discordChannel?.takeUnless { ChannelId.DISCORD in disabled }?.let(::add)
-            if (messengers.telegram.enabled && ChannelId.TELEGRAM !in disabled) {
+            if (messengers.telegram.enabled && messengers.telegram.token.isNotBlank() && ChannelId.TELEGRAM !in disabled) {
                 add(TelegramChannel(messengers.telegram, messages))
             }
-            if (messengers.vk.enabled && ChannelId.VK !in disabled) add(VkChannel(messengers.vk, messages))
+            if (messengers.vk.enabled && messengers.vk.token.isNotBlank() && ChannelId.VK !in disabled) add(VkChannel(messengers.vk, messages))
         }
         val coordinator = clusterCoordinator
         if (coordinator == null) {
@@ -307,6 +323,19 @@ class SentinelVelocityPlugin @Inject constructor(
             }
             scope.launch { core.closeStalePrompts() }
             logger.info("Sentinel started in cluster mode: node={}", cfg.cluster.nodeId)
+        }
+        scope.launch {
+            core.sentinelEvents.collect { event ->
+                when (event) {
+                    is SentinelEvent.LoginApproved ->
+                        proxy.eventManager.fireAndForget(SentinelLoginApprovedEvent(event.player, event.via.value))
+
+                    is SentinelEvent.LoginDenied ->
+                        proxy.eventManager.fireAndForget(SentinelLoginDeniedEvent(event.player, event.via.value, event.banned))
+
+                    else -> Unit
+                }
+            }
         }
         scope.launch {
             core.sentinelEvents.collect { event ->
@@ -336,6 +365,42 @@ class SentinelVelocityPlugin @Inject constructor(
         }
     }
 
+    suspend fun diagnose(): List<Finding> = buildList {
+        addAll(core.diagnose(messengers))
+        val waiting = config().authentication.waitingServer
+        add(
+            when {
+                virtualLimbo != null -> Finding(Severity.OK, "hold-limbo")
+                waiting != null && proxy.getServer(waiting).isPresent -> Finding(Severity.OK, "hold-server", mapOf("server" to waiting))
+                else -> Finding(Severity.ERROR, "hold-missing")
+            },
+        )
+        // Not part of the API; read from the implementation when it is there.
+        runCatching { proxy.configuration.javaClass.getMethod("getPlayerInfoForwardingMode").invoke(proxy.configuration) }
+            .getOrNull()?.toString()?.let { mode ->
+                add(
+                    if (mode == "NONE") {
+                        Finding(Severity.WARN, "forwarding-none")
+                    } else {
+                        Finding(Severity.OK, "forwarding-ok", mapOf("mode" to mode.lowercase()))
+                    },
+                )
+            }
+        val primary = core.integrations().keys
+        primary.forEach { add(Finding(Severity.OK, "integration", mapOf("name" to it))) }
+        if (!proxy.configuration.isOnlineMode && primary.isEmpty()) add(Finding(Severity.WARN, "offline-unprotected"))
+    }
+
+    /** Copies the running database into the one `storage` describes with [type]; console only. */
+    suspend fun migrateTo(type: StorageType): Int {
+        val source = database ?: error("no database is open")
+        val current = config().storage
+        require(type != current.type) { "storage.type is already ${type.name.lowercase()}" }
+        return withContext(Dispatchers.IO) {
+            SentinelDatabase.open(current.copy(type = type), dataDir).use { DatabaseCopy.copy(source, it) }.values.sum()
+        }
+    }
+
     suspend fun syncRoles(player: PlayerId) = roleSync.reconcile(player)
 
     suspend fun allPlayers(): List<PlayerId> = accounts.all().map { it.player }
@@ -356,10 +421,11 @@ class SentinelVelocityPlugin @Inject constructor(
     suspend fun reload(): List<ConfigProblem>? {
         val result = withContext(Dispatchers.IO) { configLoader.load() }
         val roles = withContext(Dispatchers.IO) { RolesConfigLoader(dataDir).load() }
-        if (!result.ok) return result.problems
+        val config = result.config
+        if (!result.ok || config == null) return result.problems
         if (!roles.ok) return roles.problems
-        configRef.set(result.config!!)
-        Log.debugEnabled = result.config!!.debug
+        configRef.set(config)
+        Log.debugEnabled = config.debug
         rolesRef.set(roles.config)
         logger.info("Configuration reloaded")
         return null
@@ -408,6 +474,9 @@ class SentinelVelocityPlugin @Inject constructor(
 
 
 
+
+/** bstats.org plugin id of Sentinel-Velocity. */
+private const val BSTATS_ID = 35959
 
 private object NoopRoleGateway : RoleGateway {
     override suspend fun addRole(guildId: String, userId: String, roleId: String) = false

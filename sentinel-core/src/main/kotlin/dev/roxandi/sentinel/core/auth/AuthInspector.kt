@@ -4,6 +4,7 @@
 package dev.roxandi.sentinel.core.auth
 
 import dev.roxandi.sentinel.core.config.SentinelConfig
+import dev.roxandi.sentinel.core.log.Log
 import dev.roxandi.sentinel.core.model.CheckVerdict
 import dev.roxandi.sentinel.core.model.ConnectionInfo
 import dev.roxandi.sentinel.core.model.PlayerId
@@ -12,6 +13,7 @@ import dev.roxandi.sentinel.core.net.Networks
 import dev.roxandi.sentinel.core.port.AccountsPort
 import dev.roxandi.sentinel.core.port.BansPort
 import dev.roxandi.sentinel.core.port.LinksPort
+import dev.roxandi.sentinel.core.port.SessionRecord
 import dev.roxandi.sentinel.core.port.SessionsPort
 import java.time.Clock
 
@@ -41,6 +43,10 @@ class AuthInspector(
     private val channelQualified: (dev.roxandi.sentinel.api.ChannelId) -> Boolean = { true },
     private val fourEyes: suspend (PlayerId) -> Boolean = { false },
     private val geo: GeoProvider? = null,
+    /** False while no channel is loaded: nobody could link, so nobody is held (observation mode). */
+    private val linkingAvailable: () -> Boolean = { true },
+    /** Emergency access granted from the console, see `sentinel bypass`. */
+    private val bypassed: (PlayerId) -> Boolean = { false },
 ) {
 
     suspend fun inspect(conn: ConnectionInfo): CheckVerdict {
@@ -60,6 +66,7 @@ class AuthInspector(
         }
 
         if (accounts.isFrozen(conn.playerId)) return CheckVerdict.Frozen(accounts.frozenReason(conn.playerId))
+        if (bypassed(conn.playerId)) return CheckVerdict.Bypassed
 
         val playerLinks = links.forPlayer(conn.playerId).filter { channelQualified(it.channel) }
         val accessRule = cfg.access.servers[conn.targetServer ?: "default"]
@@ -78,8 +85,15 @@ class AuthInspector(
         val authentication = cfg.authentication
         if (!authentication.enabled) return CheckVerdict.NotRequired
 
+        val required = requirements.required(conn.playerId)
+        if (authentication.staffOnly && !required) return CheckVerdict.NotRequired
         if (playerLinks.isEmpty()) {
-            return if (requirements.required(conn.playerId)) CheckVerdict.LinkRequired else CheckVerdict.NotRequired
+            if (!required) return CheckVerdict.NotRequired
+            if (!linkingAvailable()) {
+                Log.warn("Observation mode: ${conn.username} needs a second factor, but no channel is configured; let in")
+                return CheckVerdict.NotRequired
+            }
+            return CheckVerdict.LinkRequired
         }
 
         val secondApproval = fourEyes(conn.playerId)
@@ -91,7 +105,7 @@ class AuthInspector(
                     requiresNewCountry(session.country, country, authentication.challengeWhen.newCountry) ->
                     challenge(account.epoch, playerLinks.map { it.channel.value }, secondApproval, country)
 
-                else -> CheckVerdict.ValidSession(session.id, session.network)
+                else -> validSession(session, conn, country, cfg)
             }
         }
 
@@ -100,7 +114,7 @@ class AuthInspector(
             val newNetwork = authentication.challengeWhen.newNetwork && latest.network != network
             val newBrand = requiresNewBrand(conn, latest.clientBrand, authentication.challengeWhen.newClientBrand)
             val newCountry = requiresNewCountry(latest.country, country, authentication.challengeWhen.newCountry)
-            if (!newNetwork && !newBrand && !newCountry) return CheckVerdict.ValidSession(latest.id, latest.network)
+            if (!newNetwork && !newBrand && !newCountry) return validSession(latest, conn, country, cfg)
         }
 
         val sessionOptional = latest == null && !authentication.challengeWhen.noSession
@@ -110,6 +124,13 @@ class AuthInspector(
         }
 
         return challenge(account.epoch, playerLinks.map { it.channel.value }, secondApproval, country)
+    }
+
+    /** A session without a stored address (granted before it was recorded) never asks for a notice. */
+    private fun validSession(session: SessionRecord, conn: ConnectionInfo, country: String?, cfg: SentinelConfig): CheckVerdict.ValidSession {
+        val previous = session.lastAddress
+        val newAddress = cfg.sessions.notifyNewAddress && previous != null && previous != Networks.display(conn.address)
+        return CheckVerdict.ValidSession(session.id, session.network, newAddress, country.takeIf { newAddress })
     }
 
     private fun challenge(epoch: Long, channels: List<String>, secondApproval: Boolean, country: String?) =

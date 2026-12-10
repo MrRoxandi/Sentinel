@@ -5,6 +5,7 @@ Sentinel is a second factor for Minecraft logins on Velocity and Paper.
 ## Getting started
 
 - [Installation](getting-started/installation.md) - requirements, first start, bots, first link.
+- [Supported versions](getting-started/compatibility.md) - platforms, Java, plugins and databases, tested or expected.
 
 ## Configuration
 
@@ -20,16 +21,20 @@ Sentinel is a second factor for Minecraft logins on Velocity and Paper.
 
 ## Features
 
+- [Online-mode servers without a password plugin](features/online-mode.md)
 - [TOTP codes](features/totp.md)
 - [Second admin approval](features/four-eyes.md)
 - [Primary auth: AuthMe and LimboAuth](features/auth-integrations.md)
 - [Login history](features/history.md)
+- [Login notices from a new address](features/login-notices.md)
 - [GeoIP country risk](features/geoip.md)
 - [Discord Linked Roles](features/linked-roles.md)
 - [Cluster mode](features/cluster.md)
 - [Metrics](features/metrics.md)
+- [PlaceholderAPI placeholders](features/placeholders.md)
 
 ## Development
 
 - [Design](development/design.md) - architecture, login flow, state machine, storage.
+- [Threat model](development/threat-model.md) - what Sentinel protects against, what it stores.
 - [Addons](development/addons.md) - writing channels and auth integrations, the test kit.

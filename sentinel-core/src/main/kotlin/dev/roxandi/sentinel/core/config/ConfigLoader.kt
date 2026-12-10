@@ -37,6 +37,8 @@ class ConfigLoader(
     /** Writes the bundled defaults to [dataDir] when they are absent; never overwrites. */
     fun installDefaults() {
         copyResource("config.yml", dataDir.resolve("config.yml"))
+        // Documentation, not configuration: always the version of the running build.
+        copyResource("config.reference.yml", dataDir.resolve("config.reference.yml"), replace = true)
         copyResource("messengers.yml", dataDir.resolve("messengers.yml"))
         copyResource("roles.yml", dataDir.resolve("roles.yml"))
         copyResource("lang/en.yml", dataDir.resolve("lang/en.yml"))
@@ -65,20 +67,29 @@ class ConfigLoader(
         return ConfigLoadResult(config, reader.problems + config.validate())
     }
 
-    private fun copyResource(resource: String, target: Path) {
-        if (Files.exists(target)) return
+    private fun copyResource(resource: String, target: Path, replace: Boolean = false) {
+        if (Files.exists(target) && !replace) return
         val stream = classLoader.getResourceAsStream(resource) ?: return
         Files.createDirectories(target.parent)
-        stream.use { Files.copy(it, target) }
+        runCatching {
+            stream.use { Files.copy(it, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
+        }
     }
 
     private inner class Reader(private val root: ConfigurationNode) {
         val problems = mutableListOf<ConfigProblem>()
 
         fun config(): SentinelConfig {
-            val defaults = SentinelConfig()
+            val preset = string("preset", "").trim().takeUnless { it.isEmpty() }
+            val defaults = preset?.let { name ->
+                Presets.base(name) ?: run {
+                    problems += ConfigProblem("preset", "unknown preset '$name', expected ${Presets.names.joinToString(", ")}")
+                    null
+                }
+            } ?: SentinelConfig()
             return SentinelConfig(
                 configVersion = int("config-version", defaults.configVersion),
+                preset = defaults.preset,
                 debug = bool("debug", defaults.debug),
                 localization = LocalizationConfig(
                     defaultLocale = string("localization.default-locale", defaults.localization.defaultLocale),
@@ -95,6 +106,7 @@ class ConfigLoader(
                     bind = string("metrics.bind", defaults.metrics.bind),
                     port = int("metrics.port", defaults.metrics.port),
                     path = string("metrics.path", defaults.metrics.path),
+                    bstats = bool("metrics.bstats", defaults.metrics.bstats),
                 ),
                 channels = channels(defaults.channels),
                 access = access(defaults.access),
@@ -112,10 +124,10 @@ class ConfigLoader(
                 problems += ConfigProblem("storage.type", "unknown type '$type'")
             }
             val rawPassword = string("storage.password", default.password)
+            val name = ENV.matchEntire(rawPassword)?.groupValues?.get(1)
             val password = when {
                 rawPassword.isBlank() -> ""
-                ENV.matches(rawPassword) -> {
-                    val name = ENV.matchEntire(rawPassword)!!.groupValues[1]
+                name != null -> {
                     env(name) ?: run {
                         // The default file ships a placeholder; a single-server sqlite install has no password.
                         if (parsed != null && parsed != StorageType.SQLITE && parsed != StorageType.H2) {
@@ -153,6 +165,7 @@ class ConfigLoader(
                     permissions = strings("authentication.required-for.permissions", default.requiredFor.permissions),
                     groups = strings("authentication.required-for.groups", default.requiredFor.groups),
                 ),
+                staffOnly = bool("authentication.staff-only", default.staffOnly),
                 challengeWhen = ChallengeWhen(
                     noSession = bool("authentication.challenge-when.no-session", default.challengeWhen.noSession),
                     newNetwork = bool("authentication.challenge-when.new-network", default.challengeWhen.newNetwork),
@@ -175,6 +188,7 @@ class ConfigLoader(
             ipv4Prefix = int("sessions.ipv4-prefix", default.ipv4Prefix),
             ipv6Prefix = int("sessions.ipv6-prefix", default.ipv6Prefix),
             maxPerAccount = int("sessions.max-per-account", default.maxPerAccount),
+            notifyNewAddress = bool("sessions.notify-new-address", default.notifyNewAddress),
         )
 
         private fun linking(default: LinkingConfig) = LinkingConfig(
@@ -241,7 +255,7 @@ class ConfigLoader(
         }
 
         private fun failurePolicy(path: String, default: FailurePolicy): FailurePolicy =
-            when (val value = string(path, default.name.lowercase())) {
+            when (val value = string(path, default.name.lowercase().replace('_', '-'))) {
                 "allow" -> FailurePolicy.ALLOW
                 "deny" -> FailurePolicy.DENY
                 "session-only" -> FailurePolicy.SESSION_ONLY

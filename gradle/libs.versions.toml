@@ -16,8 +16,11 @@ kyoriOption = "1.1.0"
 slf4j = "2.0.17"
 luckperms = "5.5"
 miniplaceholders = "2.3.0"
+placeholderapi = "2.12.3"
+bstats = "3.2.1"
 maxmind = "4.3.0"
 junit = "6.1.3"
+testcontainers = "2.0.5"
 shadow = "9.6.1"
 
 # Platform APIs and integrations
@@ -25,8 +28,6 @@ shadow = "9.6.1"
 paper = "1.21.8-R0.1-SNAPSHOT"
 velocity = "3.4.0"
 limboapi = "1.1.27"
-cloud = "2.0.1"
-mccoroutine = "2.23.0"
 
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -41,6 +42,9 @@ configurate-kotlin = { module = "org.spongepowered:configurate-extra-kotlin", ve
 kyori-option = { module = "net.kyori:option", version.ref = "kyoriOption" }
 slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 luckperms-api = { module = "net.luckperms:api", version.ref = "luckperms" }
+bstats-velocity = { module = "org.bstats:bstats-velocity", version.ref = "bstats" }
+bstats-bukkit = { module = "org.bstats:bstats-bukkit", version.ref = "bstats" }
+placeholderapi = { module = "me.clip:placeholderapi", version.ref = "placeholderapi" }
 miniplaceholders-api = { module = "io.github.miniplaceholders:miniplaceholders-api", version.ref = "miniplaceholders" }
 maxmind-geoip2 = { module = "com.maxmind.geoip2:geoip2", version.ref = "maxmind" }
 
@@ -58,15 +62,12 @@ adventure-minimessage = { module = "net.kyori:adventure-text-minimessage", versi
 
 paper-api = { module = "io.papermc.paper:paper-api", version.ref = "paper" }
 velocity-api = { module = "com.velocitypowered:velocity-api", version.ref = "velocity" }
-cloud-core = { module = "org.incendo:cloud-core", version.ref = "cloud" }
-cloud-paper = { module = "org.incendo:cloud-paper", version.ref = "cloud" }
 limboapi = { module = "net.elytrium.limboapi:api", version.ref = "limboapi" }
-cloud-velocity = { module = "org.incendo:cloud-velocity", version.ref = "cloud" }
-mccoroutine-bukkit-api = { module = "com.github.shynixn.mccoroutine:mccoroutine-bukkit-api", version.ref = "mccoroutine" }
-mccoroutine-bukkit-core = { module = "com.github.shynixn.mccoroutine:mccoroutine-bukkit-core", version.ref = "mccoroutine" }
 
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junit" }
+testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql", version.ref = "testcontainers" }
+testcontainers-mariadb = { module = "org.testcontainers:testcontainers-mariadb", version.ref = "testcontainers" }
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
