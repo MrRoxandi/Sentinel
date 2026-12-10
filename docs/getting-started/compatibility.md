@@ -14,7 +14,7 @@ known incompatibility exists, but nobody has confirmed it yet; please report wha
 | Paper | 1.21 - 1.21.10 | Expected; the login dialog needs 1.21.7+, older servers hold the player in the world |
 | Paper | 26.1 - 26.3 | Expected; needs Java 25 |
 | Purpur and other Paper forks | as Paper | Expected |
-| Folia | - | Not supported: the plugin does not load |
+| Folia | as Paper | Expected |
 | BungeeCord, Waterfall | - | Not supported |
 | Spigot, CraftBukkit | - | Not supported: Sentinel uses Paper APIs |
 

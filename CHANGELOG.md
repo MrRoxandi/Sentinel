@@ -23,6 +23,8 @@ All notable changes to Sentinel are documented here. The format follows
 - `sentinel migrate <type>` copies the database to another storage type.
 - bStats server count, off with `metrics.bstats: false`.
 - Reproducible jars and SHA-256 sums in releases.
+- Folia support: the Paper jar loads on Folia and does player work through region-aware
+  schedulers.
 - Security policy, threat model, supported versions, Russian README, issue templates.
 - Storage tests on real PostgreSQL and MariaDB servers (Testcontainers); CI builds on JDK 21
   and 25.

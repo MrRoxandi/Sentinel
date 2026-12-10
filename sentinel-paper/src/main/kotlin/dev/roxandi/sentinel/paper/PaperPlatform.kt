@@ -57,11 +57,9 @@ class PaperPlatform(
     override suspend fun hold(challenge: Challenge) {
         val uuid = challenge.connection.playerId.value
         waiting[uuid]?.let { return it.show(challenge) }
-        main {
-            val player = plugin.server.getPlayer(uuid) ?: return@main
+        onPlayer(uuid) { player ->
             saved.putIfAbsent(uuid, Saved(player.location.clone(), player.gameMode, player.allowFlight, player.isFlying, player.isInvulnerable))
             frozen += uuid
-            player.teleport(player.location.clone().add(0.0, 120.0, 0.0))
             player.gameMode = GameMode.ADVENTURE
             player.allowFlight = true
             player.isFlying = true
@@ -73,6 +71,7 @@ class PaperPlatform(
                     messages.render(player.locale().language, "waiting.subtitle", mapOf("channels" to "")),
                 ),
             )
+            player.teleportAsync(player.location.clone().add(0.0, 120.0, 0.0))
         }
     }
 
@@ -83,15 +82,14 @@ class PaperPlatform(
             it.outcome.complete(null)
             return
         }
-        main {
-            val player = plugin.server.getPlayer(uuid) ?: return@main
-            val state = saved.remove(uuid) ?: return@main
+        onPlayer(uuid) { player ->
+            val state = saved.remove(uuid) ?: return@onPlayer
             player.removePotionEffect(PotionEffectType.BLINDNESS)
             player.gameMode = state.mode
             player.allowFlight = state.allowFlight
             player.isFlying = state.flying
             player.isInvulnerable = state.invulnerable
-            player.teleport(state.location)
+            player.teleportAsync(state.location)
         }
     }
 
@@ -102,25 +100,27 @@ class PaperPlatform(
             it.outcome.complete(message)
             return
         }
-        main {
-            plugin.server.getPlayer(conn.playerId.value)?.kick(message)
-        }
+        onPlayer(conn.playerId.value) { it.kick(message) }
     }
 
     override suspend fun tell(conn: ConnectionInfo, message: Component) {
         // The dialog of a waiting connection has its own code field.
-        main { plugin.server.getPlayer(conn.playerId.value)?.sendMessage(message) }
+        onPlayer(conn.playerId.value) { it.sendMessage(message) }
     }
 
-    private suspend fun main(block: () -> Unit) {
-        val deferred = CompletableDeferred<Result<Unit>>()
-        val task = object : Runnable {
-            override fun run() {
-                deferred.complete(runCatching(block))
-            }
-        }
-        plugin.server.scheduler.runTask(plugin, task)
-        deferred.await().getOrThrow()
+    /**
+     * Runs [block] on the thread that owns the player: the main thread on Paper, the player's
+     * region on Folia. Returns without running it when the player is gone.
+     */
+    private suspend fun onPlayer(uuid: UUID, block: (Player) -> Unit) {
+        val player = plugin.server.getPlayer(uuid) ?: return
+        val done = CompletableDeferred<Result<Unit>>()
+        player.scheduler.run(
+            plugin,
+            { done.complete(runCatching { block(player) }) },
+            { done.complete(Result.success(Unit)) },
+        ) ?: return
+        done.await().getOrThrow()
     }
 }
 

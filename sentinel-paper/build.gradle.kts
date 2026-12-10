@@ -18,8 +18,6 @@ dependencies {
     implementation(project(":sentinel-messenger-vk"))
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.cloud.paper)
-    implementation(libs.mccoroutine.bukkit.api)
-    implementation(libs.mccoroutine.bukkit.core)
     implementation(libs.bstats.bukkit)
 }
 
@@ -32,7 +30,6 @@ tasks.shadowJar {
     mergeServiceFiles()
     archiveFileName = "Sentinel-Paper-${project.version}.jar"
 
-    relocate("com.github.shynixn.mccoroutine", "dev.roxandi.sentinel.libs.mccoroutine")
     relocate("org.incendo.cloud", "dev.roxandi.sentinel.libs.cloud")
     relocate("org.bstats", "dev.roxandi.sentinel.libs.bstats")
 
