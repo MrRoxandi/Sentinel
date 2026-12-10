@@ -55,14 +55,32 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
           awk -v v="## [$version]" 'index($0, v) == 1 {on=1; next} /^(## |\[)/ {on=0} on' CHANGELOG.md > notes.md
 
+      - name: Checksums
+        run: |
+          cp "sentinel-velocity/build/libs/Sentinel-Velocity-$VERSION.jar" \
+             "sentinel-paper/build/libs/Sentinel-Paper-$VERSION.jar" \
+             "sentinel-addon-totp/build/libs/Sentinel-TOTP-$VERSION.jar" .
+          sha256sum Sentinel-*-"$VERSION".jar > SHA256SUMS.txt
+          {
+            echo
+            echo "### SHA-256"
+            echo
+            echo '```'
+            cat SHA256SUMS.txt
+            echo '```'
+            echo
+            echo "The jars are reproducible: \`./gradlew build\` at this tag with JDK 21 gives the same hashes."
+          } >> notes.md
+
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --title "Sentinel $VERSION" --notes-file notes.md \
-            "sentinel-velocity/build/libs/Sentinel-Velocity-$VERSION.jar" \
-            "sentinel-paper/build/libs/Sentinel-Paper-$VERSION.jar" \
-            "sentinel-addon-totp/build/libs/Sentinel-TOTP-$VERSION.jar"
+            "Sentinel-Velocity-$VERSION.jar" \
+            "Sentinel-Paper-$VERSION.jar" \
+            "Sentinel-TOTP-$VERSION.jar" \
+            SHA256SUMS.txt
 
       - name: Modrinth (Velocity)
         uses: Kir-Antipov/mc-publish@v3.3

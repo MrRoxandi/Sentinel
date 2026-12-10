@@ -14,6 +14,12 @@ subprojects {
         useJUnitPlatform()
     }
 
+    // The same commit builds byte-identical jars, so a release can be checked against its source.
+    tasks.withType<AbstractArchiveTask>().configureEach {
+        isPreserveFileTimestamps = false
+        isReproducibleFileOrder = true
+    }
+
     tasks.withType<Jar>().configureEach {
         manifest {
             attributes(
