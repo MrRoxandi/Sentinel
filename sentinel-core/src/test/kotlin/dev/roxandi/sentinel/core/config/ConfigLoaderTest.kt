@@ -29,6 +29,45 @@ class ConfigLoaderTest {
         assertEquals(Duration.ofSeconds(5), config.storage.pool.connectionTimeout)
         assertTrue(Files.exists(dir.resolve("config.yml")))
         assertTrue(Files.exists(dir.resolve("lang/ru.yml")))
+        assertTrue(Files.exists(dir.resolve("config.reference.yml")))
+        assertEquals("small-server", config.preset)
+        assertTrue(config.authentication.staffOnly)
+    }
+
+    @Test
+    fun `the reference file loads as a config and matches the plain defaults`() {
+        ConfigLoader(dir).installDefaults()
+        Files.copy(dir.resolve("config.reference.yml"), dir.resolve("config.yml"), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        val result = ConfigLoader(dir).load()
+        assertTrue(result.ok, result.problems.toString())
+        assertEquals(SentinelConfig().copy(authentication = SentinelConfig().authentication.copy(waitingServer = "limbo")), result.config)
+    }
+
+    @Test
+    fun `a preset changes defaults and the file still wins`() {
+        write(
+            """
+            preset: strict
+            sessions:
+              duration: 2d
+            """.trimIndent(),
+        )
+        val config = ConfigLoader(dir).load().config!!
+        assertEquals(Duration.ofSeconds(60), config.authentication.challengeTimeout)
+        assertEquals(Duration.ofDays(2), config.sessions.duration)
+        assertFalse(config.sessions.sliding)
+    }
+
+    @Test
+    fun `a config without a preset keeps the plain defaults`() {
+        write("debug: false")
+        assertEquals(SentinelConfig(), ConfigLoader(dir).load().config)
+    }
+
+    @Test
+    fun `an unknown preset is reported`() {
+        write("preset: huge")
+        assertTrue(ConfigLoader(dir).load().problems.any { it.path == "preset" })
     }
 
     @Test

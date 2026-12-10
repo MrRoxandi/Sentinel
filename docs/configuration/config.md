@@ -6,6 +6,22 @@ its path: at startup the plugin stays disabled, and on `/sentinel reload` nothin
 Durations are written as `500ms`, `90s`, `5m`, `12h`, `7d`, `2w` or ISO-8601; a bare number
 means seconds.
 
+## Short file, reference and presets
+
+The generated `config.yml` holds only the essentials. Every key with its built-in default is in
+`config.reference.yml` next to it; that file is rewritten on each start and never read, so copy
+a key into `config.yml` to change it.
+
+`preset` picks the defaults for every key that `config.yml` does not set; a key written in
+`config.yml` always wins. A file without `preset` (any config from 2.1 or older) keeps the
+plain defaults below.
+
+| Preset | Changes |
+| --- | --- |
+| `small-server` | `authentication.staff-only: true`: only players in `required-for` are ever asked. Shipped in the new `config.yml`. |
+| `network` | `sessions.ipv4-prefix: 24`: a session survives a changing home address within a /24. |
+| `strict` | `challenge-timeout: 60s`, `challenge-when.new-client-brand` and `new-country: true`, `failure-policy.messengers: deny`, `sessions.duration: 1d`, `trusted-duration: 7d`, `sliding: false`. |
+
 ## What a reload applies
 
 `/sentinel reload` re-reads `config.yml` (and `roles.yml` on Velocity). These are read only at
@@ -19,6 +35,7 @@ whole of `messengers.yml` and `lang/`.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `config-version` | `1` | Format version. |
+| `preset` | empty | `small-server`, `network` or `strict`, see above. |
 | `debug` | `false` | Verbose log, see [logging](../administration/logging.md). |
 
 ## localization

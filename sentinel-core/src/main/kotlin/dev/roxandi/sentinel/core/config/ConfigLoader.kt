@@ -37,6 +37,8 @@ class ConfigLoader(
     /** Writes the bundled defaults to [dataDir] when they are absent; never overwrites. */
     fun installDefaults() {
         copyResource("config.yml", dataDir.resolve("config.yml"))
+        // Documentation, not configuration: always the version of the running build.
+        copyResource("config.reference.yml", dataDir.resolve("config.reference.yml"), replace = true)
         copyResource("messengers.yml", dataDir.resolve("messengers.yml"))
         copyResource("roles.yml", dataDir.resolve("roles.yml"))
         copyResource("lang/en.yml", dataDir.resolve("lang/en.yml"))
@@ -65,20 +67,29 @@ class ConfigLoader(
         return ConfigLoadResult(config, reader.problems + config.validate())
     }
 
-    private fun copyResource(resource: String, target: Path) {
-        if (Files.exists(target)) return
+    private fun copyResource(resource: String, target: Path, replace: Boolean = false) {
+        if (Files.exists(target) && !replace) return
         val stream = classLoader.getResourceAsStream(resource) ?: return
         Files.createDirectories(target.parent)
-        stream.use { Files.copy(it, target) }
+        runCatching {
+            stream.use { Files.copy(it, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
+        }
     }
 
     private inner class Reader(private val root: ConfigurationNode) {
         val problems = mutableListOf<ConfigProblem>()
 
         fun config(): SentinelConfig {
-            val defaults = SentinelConfig()
+            val preset = string("preset", "").trim().takeUnless { it.isEmpty() }
+            val defaults = preset?.let { name ->
+                Presets.base(name) ?: run {
+                    problems += ConfigProblem("preset", "unknown preset '$name', expected ${Presets.names.joinToString(", ")}")
+                    null
+                }
+            } ?: SentinelConfig()
             return SentinelConfig(
                 configVersion = int("config-version", defaults.configVersion),
+                preset = defaults.preset,
                 debug = bool("debug", defaults.debug),
                 localization = LocalizationConfig(
                     defaultLocale = string("localization.default-locale", defaults.localization.defaultLocale),

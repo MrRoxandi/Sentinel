@@ -1,134 +1,31 @@
-# Sentinel 2.0 - main configuration
+# Sentinel - main configuration
 #
-# Reload with /sentinel reload. Fields marked "restart" are read once at startup.
-# Environment variables in ${...} form are supported in secrets only.
+# Only the essentials are here. Every other key, with its default, is listed in
+# config.reference.yml next to this file: copy a key from there to change it.
+# Anything written here overrides the preset. Reload with /sentinel reload.
 
 config-version: 1
-# Verbose log: state transitions, verdicts, deliveries. /sentinel debug toggles it at runtime.
-debug: false
+
+# small-server - 2FA only for the players in required-for (staff), nobody else is asked
+# network      - every player may link; sessions survive address changes within a /24
+# strict       - short sessions, a new client or country asks again, no card means no login
+preset: small-server
 
 localization:
-  # Language of in-game messages and command output.
-  # Translations live in lang/<locale>.yml and inherit missing keys from lang/en.yml,
-  # so a translation may cover only part of the messages. Shipped: en, ru.
+  # Shipped: en, ru. Players can pick their own with /2fa lang.
   default-locale: en
-
-  # Use the Minecraft client locale for players who have not picked one explicitly.
-  # Players override their own choice with /2fa lang <locale>.
-  use-client-locale: true
 
 storage:
   # sqlite | h2 | mariadb | mysql | postgresql   (restart)
   type: sqlite
-  # Used by sqlite and h2. Relative to the plugin data directory.   (restart)
   file: sentinel.db
-  host: localhost
-  port: 5432
-  database: sentinel
-  username: sentinel
-  password: ${SENTINEL_DB_PASSWORD}
-  pool:
-    max-size: 6
-    min-idle: 1
-    connection-timeout: 5s
 
 authentication:
-  enabled: true
-  # Velocity: backend where a challenged player waits. Leave empty to refuse instead.
-  # Not used when the LimboAPI plugin is installed: players then wait inside the proxy.
+  # Velocity without LimboAPI: backend where a challenged player waits.   (restart)
   waiting-server: limbo
-  challenge-timeout: 90s
-
-  # Who must have a linked channel. Players outside these sets may link voluntarily.
+  # Who must link a channel. On Paper use the permission; groups are LuckPerms (Velocity).
   required-for:
     permissions: [sentinel.require]
     groups: [admin, moderator]
-  # true: only the players above are ever asked; links of everyone else are ignored.
-  staff-only: false
 
-  # When a linked player is asked to confirm.
-  challenge-when:
-    no-session: true
-    new-network: true
-    new-client-brand: false
-    new-country: false
-
-  # What happens when a dependency is unreachable.
-  #   deny | allow            - storage
-  #   deny | allow | session-only - messengers; session-only lets a player in
-  #                           with a valid session and denies everyone else
-  failure-policy:
-    storage: deny
-    messengers: session-only
-
-  # Logins of these groups also need a second admin (messengers.yml: service-channel,
-  # admin-roles). Velocity reads LuckPerms groups, Paper the group.<name> permission.
-  four-eyes:
-    groups: []
-
-sessions:
-  duration: 7d
-  trusted-duration: 30d
-  sliding: true
-  bind-to-network: true
-  ipv4-prefix: 32
-  ipv6-prefix: 64
-  max-per-account: 10
-
-linking:
-  code-length: 8
-  code-ttl: 5m
-  max-players-per-channel-account: 1
-  recovery-codes: 6
-
-security:
-  ip-ban:
-    enabled: true
-    default-duration: 30d
-    ipv6-prefix: 64
-  mask-address-in-prompts: true
-  # GeoLite2-Country.mmdb in the data directory; empty disables country risk checks.
-  geoip:
-    database: GeoLite2-Country.mmdb
-  rate-limits:
-    per-player: { requests: 3, period: 60s }
-    per-network: { requests: 5, period: 60s }
-    per-channel-account: { requests: 10, period: 60s }
-    prompt-cooldown: 15s
-
-audit:
-  retention: 90d
-
-# Prometheus endpoint, see docs/features/metrics.md.   (restart)
-metrics:
-  enabled: false
-  bind: 127.0.0.1
-  port: 9100
-  path: /metrics
-
-# Which channels exist and in what order they are offered in /link.
-channels:
-  order: [discord, telegram, vk, totp]
-  disabled: []
-  # What counts as "2FA enabled" for the required-for rules.
-  required-capability: push-or-code
-
-# Per-backend access rules. On Velocity the target server name is matched;
-# on Paper the single entry named "default" applies.
-access:
-  servers:
-    default:
-      require-link: none
-    # rp-main:
-    #   require-link: discord
-    #   require-discord-role: { guild: "123456789012345678", role: "555555555555555555" }
-    #   deny-message-key: access.interview-required
-
-cluster:
-  enabled: false   # (restart)
-  node-id: proxy-1
-
-
-
-
-
+debug: false
