@@ -1,5 +1,8 @@
 # Placeholders (Paper)
 
+**Sentinel 2.2 (expected) · Paper.** Install PlaceholderAPI to display a player's
+link and session status in compatible plugins.
+
 With [PlaceholderAPI](https://modrinth.com/plugin/placeholderapi) installed, Sentinel on Paper
 registers these placeholders; no `/papi ecloud download` is needed.
 
@@ -16,3 +19,5 @@ The very first request for a player returns an empty value.
 
 On Velocity, Sentinel reads [MiniPlaceholders](https://modrinth.com/plugin/miniplaceholders)
 in [role conditions](../configuration/roles.md) but does not publish placeholders of its own.
+
+Next: [verify the player's status with `/2fa`](../administration/commands.md#players).

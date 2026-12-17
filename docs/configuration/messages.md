@@ -1,5 +1,8 @@
 # Message files
 
+**Sentinel 2.2 (expected) · Paper or Velocity.** Use the generated `lang/` directory
+to add a locale with English fallback.
+
 Every user-visible text lives in `lang/<locale>.yml`. Nothing is hard-coded in a command,
 a card or a channel. This page is the reference for server owners who rewrite messages and
 for translators who add a language.
@@ -167,4 +170,4 @@ commands, so restart the proxy to apply.
 Keep `<prefix>` only where you want the server prefix; card fields and button labels
 usually do not need it.
 
-
+Next: [select the locale with `/2fa lang`](../administration/commands.md#players) and check a translated message.

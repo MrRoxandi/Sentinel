@@ -1,5 +1,8 @@
 # config.yml
 
+**Sentinel 2.2 (expected) · Paper or Velocity.** Start with the generated data directory.
+Edit `config.yml` to override the active preset; `config.reference.yml` is for lookup only.
+
 A missing key takes the default shown here. A value that cannot be parsed is reported with
 its path: at startup the plugin stays disabled, and on `/sentinel reload` nothing is applied.
 
@@ -169,3 +172,5 @@ Velocity only, see [cluster mode](../features/cluster.md).
 | --- | --- | --- |
 | `enabled` | `false` | Several proxies share one database. |
 | `node-id` | `proxy-1` | Unique per proxy. |
+
+Next: [configure a messenger](messengers.md) or [verify the staff policy](../getting-started/staff-rollout.md#check-enforcement).

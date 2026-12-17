@@ -1,5 +1,8 @@
 # Primary-auth integrations
 
+**Sentinel 2.2 (expected) · Paper with AuthMe or Velocity with LimboAuth.** Start
+with a working password login. Verify that it completes before the second factor.
+
 Sentinel is a second factor. The primary login can be handled by LimboAuth, AuthMe or a
 fork; Sentinel only needs to know whether that login is finished and, optionally, to change
 the password through the plugin API.
@@ -78,3 +81,5 @@ core.
   AuthMe/LimboAuth jars.
 - Multiple primary-auth integrations are ANDed: every registered integration must report
   the player authenticated.
+
+Next: [check doctor for the integration](../administration/commands.md#doctor) and [test a staff login](../getting-started/staff-rollout.md#check-enforcement).

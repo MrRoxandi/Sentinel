@@ -1,5 +1,8 @@
 # TOTP codes
 
+**Sentinel 2.2 (expected) · Paper or Velocity.** Have the matching `Sentinel-TOTP`
+jar and an authenticator app ready. Verify a login with a time-based code.
+
 Authenticator apps (Google Authenticator, Aegis and others) as a second factor, without any
 bot. Shipped as the addon `Sentinel-TOTP`.
 
@@ -22,3 +25,5 @@ TOTP can be combined with a messenger: whichever answers first wins.
 RFC 6238, SHA-1, 6 digits, 30 second step, one step of clock drift. A used code never works
 again. Wrong codes are limited by `security.rate-limits.per-channel-account`. The secret is
 stored encrypted with `secret.key`. The server clock must be correct.
+
+Next: [clear test sessions](../administration/commands.md#players) and reconnect with the authenticator.

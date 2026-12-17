@@ -1,5 +1,8 @@
 # Online-mode servers: no password plugin
 
+**Sentinel 2.2 (expected) · Paper or Velocity.** Start with working online-mode
+authentication and a bot. Staff should need confirmation while ordinary players enter normally.
+
 On an online-mode (licensed) server or network Mojang already proves who owns the account,
 so a password plugin such as LimboAuth or AuthMe adds nothing. What is left is the case where
 the Minecraft account itself is stolen: a leaked Microsoft password, a session token taken by
@@ -12,15 +15,7 @@ messenger, which the thief does not have.
 
 1. Keep `online-mode=true` (Paper) or `online-mode = true` (Velocity). Do not install
    LimboAuth or AuthMe.
-2. In `config.yml`:
-
-   ```yaml
-   preset: small-server        # only staff are ever asked
-   authentication:
-     required-for:
-       permissions: [sentinel.require]
-       groups: [admin, moderator]   # LuckPerms groups, Velocity
-   ```
+2. Start with the [staff policy](../getting-started/staff-rollout.md#staff-policy) in `config.yml`.
 
    For a server where a stolen staff account is a serious incident, use `preset: strict`
    and keep `staff-only: true`:
@@ -31,8 +26,8 @@ messenger, which the thief does not have.
      staff-only: true
    ```
 
-3. Link every staff account with `/link` **before** giving it the permission or group.
-4. Run `/sentinel doctor`; it should report no errors.
+3. Run `/sentinel doctor`; resolve errors before enrollment.
+4. Link every staff account with `/link` and save recovery codes **before** granting the permission or group.
 
 ## What changes for players
 
@@ -48,3 +43,5 @@ On an offline-mode server anyone can join under any name, so Sentinel needs a pa
 in front of it: LimboAuth on Velocity or AuthMe on Paper, see
 [auth integrations](auth-integrations.md). Sentinel then protects the accounts that have a
 link; `/sentinel doctor` warns about an offline-mode server without one.
+
+Next: [test the policy with two accounts](../getting-started/staff-rollout.md#check-enforcement).

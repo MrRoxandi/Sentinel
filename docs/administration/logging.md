@@ -1,5 +1,8 @@
 # Logging and debug mode
 
+**Sentinel 2.2 (expected) · Paper or Velocity.** With console and log access, trace
+one test login to identify the failing stage.
+
 Sentinel logs to the server console under the name `Sentinel`.
 
 ## At startup
@@ -44,3 +47,5 @@ before posting it publicly.
 | "Could not be delivered to any of your channels" | `could not be sent through`; the player must allow direct messages from the bot. |
 | Players are never asked | The startup warnings and the `gate` verdict (`ValidSession`, `NotRequired`). |
 | Bot offline | `did not start` or `failed to start`, and `/sentinel status`. |
+
+Next: turn off debug with `/sentinel debug off` and [match the symptom to a fix](troubleshooting.md).

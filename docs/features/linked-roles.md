@@ -1,5 +1,8 @@
 # Discord Linked Roles
 
+**Sentinel 2.2 (expected) · Paper or Velocity.** With a Discord application and
+HTTPS callback, let a member authorize updates to their role connection.
+
 Linked Roles let a guild gate roles on Sentinel state. Discord calls this "role connections":
 the app publishes a fixed set of fields, each member authorizes the app once, and Sentinel
 then writes that member's values.
@@ -63,3 +66,5 @@ URI is accepted.
   URIs.
 - The role conditions themselves are configured by the guild admin in Discord and are not
   part of Sentinel's configuration.
+
+Next: [run `/linked-roles`](../administration/commands.md#in-the-messengers) and check the member's connection in Discord.

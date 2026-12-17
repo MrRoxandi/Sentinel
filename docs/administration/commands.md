@@ -1,5 +1,8 @@
 # Commands and permissions
 
+**Sentinel 2.2 (expected) · Paper or Velocity.** Use a player account for self-service
+or the host console for administration. Check the required node and outcome before running a command.
+
 ## Permissions
 
 | Node | Default | Allows |
@@ -64,7 +67,8 @@ a hint how to fix it:
 - Paper: whether the login dialog is available (1.21.7+);
 - detected LimboAuth or AuthMe, and an offline-mode server that has neither.
 
-Paste its output into bug reports.
+Use the [doctor index](troubleshooting.md#doctor-findings) and share only
+[redacted findings](troubleshooting.md#report-a-missing-card).
 
 ### Moving to another database
 
@@ -110,3 +114,5 @@ command is refused in game.
 | `/linked-roles` | | | Authorize Linked Roles. |
 | `/sentinel <player>` | | | Admin lookup. |
 | User menu: account status, freeze account | | | Admins, on a server member. |
+
+Next: [verify a login without a trusted session](../getting-started/staff-rollout.md#check-enforcement).
