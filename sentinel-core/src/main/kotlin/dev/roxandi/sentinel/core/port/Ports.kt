@@ -5,6 +5,7 @@ package dev.roxandi.sentinel.core.port
 
 import dev.roxandi.sentinel.api.ChannelId
 import dev.roxandi.sentinel.api.ChallengeId
+import dev.roxandi.sentinel.api.PromptOutcome
 import dev.roxandi.sentinel.core.model.PlayerId
 import java.time.Instant
 import java.util.UUID
@@ -56,9 +57,11 @@ data class PromptRecord(
     val challengeId: ChallengeId,
     val channel: ChannelId,
     val externalId: String,
-    val messageRef: String?,
+    val messageRef: String,
     val expiresAt: Instant,
-    val closed: Boolean,
+    val owner: String,
+    val id: UUID = UUID.randomUUID(),
+    val outcome: PromptOutcome? = null,
 )
 
 data class AuditRecord(
@@ -154,8 +157,9 @@ interface BansPort {
 
 interface PromptsPort {
     suspend fun record(prompt: PromptRecord)
-    suspend fun pending(now: Instant): List<PromptRecord>
-    suspend fun close(challengeId: ChallengeId, closedAt: Instant): Int
+    suspend fun pending(owner: String, now: Instant): List<PromptRecord>
+    suspend fun settle(id: UUID, outcome: PromptOutcome): Boolean
+    suspend fun close(id: UUID)
 }
 
 interface AuditPort {

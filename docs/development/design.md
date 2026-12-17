@@ -153,7 +153,8 @@ MariaDB/MySQL, PostgreSQL (recommended for a network).
 | `sentinel_sessions` | Issued sessions: network prefix, last exact address (schema v7), epoch, trusted flag, expiry |
 | `sentinel_link_codes` | Linking codes in both directions, stored as hashes with a TTL |
 | `sentinel_bans` | Network bans with reason, author and optional expiry |
-| `sentinel_prompts` | Delivered cards, so they can be closed after a restart |
+| `sentinel_prompts` | Legacy journal; migration 8 copies open refs into the delivery journal |
+| `sentinel_prompt_deliveries` | One pending card per delivery UUID, including its owner, provider ref, challenge, expiry and settlement outcome |
 | `sentinel_recovery_codes` | One-time recovery codes, stored as hashes |
 | `sentinel_role_grants` | Roles granted by Sentinel, so it never removes foreign roles |
 | `sentinel_audit` | Decisions and administrative actions, retained for a configured time |
@@ -236,6 +237,8 @@ interface AuthChannel {
     val capabilities: Set<Capability>
 
     suspend fun deliver(to: ChannelAccount, prompt: LoginPrompt): DeliveryRef?
+    suspend fun deliverCard(to: ChannelAccount, prompt: LoginPrompt): DeliveryResult
+    suspend fun refresh(ref: DeliveryRef, prompt: LoginPrompt): Boolean
     suspend fun conclude(ref: DeliveryRef, prompt: LoginPrompt, outcome: PromptOutcome)
     suspend fun verifyCode(account: ChannelAccount, code: String): Boolean
 }
@@ -245,6 +248,26 @@ Capabilities decide what the core asks of a channel: `PUSH_APPROVAL` (the channe
 decision), `CODE_VERIFICATION` (the player types a code), `NOTIFICATIONS`,
 `SELF_SERVICE`, `AUDIT_SINK`. A push and a code channel can be combined: the card goes to
 Discord while the player may enter a TOTP code instead.
+
+`deliverCard` adapts the legacy `deliver` method by default. Only `Temporary` means
+the provider definitely rejected the request and a retry is safe. The core allows
+three attempts within ten seconds, respecting provider backoff. `Permanent`,
+`Unknown` and timeouts stop automatic retries. If a provider accepted a request
+but never returned a ref, Sentinel cannot edit the remote message; its buttons
+still require a live challenge.
+
+Each accepted ref is journaled immediately. Resend first calls `refresh`; `false`
+means the card needs replacing, while an ambiguous edit keeps the original ref.
+Superseded refs are concluded separately. A decision closes available cards
+without waiting for slower providers, whose late replies inherit the decision.
+`conclude` must be idempotent and throw on failure. Missing adapters, errors and
+five-second timeouts leave work for recovery on channel startup and every 30 seconds.
+Successful cleanup removes only that delivery.
+
+Use distinct, stable `cluster.node-id` values. Recovery skips locally active refs
+and only takes another node's rows after expiry or explicit settlement. Standalone
+processes use random owner IDs, so crash recovery there and for legacy rows waits
+until expiry. Graceful shutdown settles the local attempts immediately.
 
 Addons are discovered through `ServiceLoader`, loaded in their own class loader and
 declared with an API major version. A failing channel is isolated: it becomes degraded and

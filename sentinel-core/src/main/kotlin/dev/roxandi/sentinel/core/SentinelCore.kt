@@ -175,7 +175,6 @@ class SentinelCore(
     private val secondPrompts = ConcurrentHashMap<ChallengeId, DeliveryRef>()
     private val integrations = ConcurrentHashMap<String, AuthIntegration>()
     private var cluster: ClusterCoordinator? = null
-    private val lastResend = ConcurrentHashMap<PlayerId, Instant>()
     private val pendingCodes = ConcurrentHashMap<PlayerId, CompletableDeferred<String>>()
     private val playerLimiter: RateLimiter<PlayerId>
     private val networkLimiter: RateLimiter<String>
@@ -220,13 +219,20 @@ class SentinelCore(
 
     fun installApi() {
         SentinelApiHolder.instance = api
+        scope.launch {
+            while (true) {
+                delay(30_000)
+                if (cluster?.isLeader?.value != false) {
+                    runCatching { promptService.closeStale() }.warnOnFailure { "Prompt cleanup failed" }
+                }
+            }
+        }
     }
 
     suspend fun start(channelsToStart: List<AuthChannel>) {
         // Channels start on their own thread: a slow gateway must not delay the gate.
         channelsToStart.forEach { registerChannelAsync(it) }
         deployment.channelsRegistered()
-        promptService.closeStale()
     }
 
     fun registerChannelAsync(channel: AuthChannel, directory: Path = dataDirectory) {
@@ -245,6 +251,7 @@ class SentinelCore(
         channels.started(channel.id, started)
         if (!started) Log.warn("Channel ${channel.id} failed or timed out; check credentials and connectivity")
         mode()
+        if (started) promptService.closeStale()
     }
 
     private fun statuses() = channels.all().associate { it.id.value to channels.status(it) }
@@ -403,18 +410,7 @@ class SentinelCore(
     suspend fun resend(player: PlayerId): ResendResult {
         val state = actors.get(player)?.state?.value as? AuthState.Challenged
             ?: return ResendResult.NoChallenge
-        val cooldown = configProvider().security.rateLimits.promptCooldown
-        val now = clock.instant()
-        val previous = lastResend[player]
-        if (previous != null) {
-            val elapsed = java.time.Duration.between(previous, now)
-            if (elapsed < cooldown) {
-                return ResendResult.Cooldown((cooldown - elapsed).seconds.coerceAtLeast(1))
-            }
-        }
-        if (!promptService.send(state.challenge).reachable) return ResendResult.NoChallenge
-        lastResend[player] = now
-        return ResendResult.Sent
+        return promptService.resend(state.challenge)
     }
 
     suspend fun pruneAudit(): Int = audit.prune(clock.instant().minus(configProvider().audit.retention))
@@ -665,7 +661,9 @@ class SentinelCore(
         is Effect.SendPrompts -> {
             metrics.inc("sentinel_challenges_total")
             val started = System.nanoTime()
-            val report = promptService.send(effect.challenge)
+            val report = promptService.send(effect.challenge) {
+                (actors.get(player)?.state?.value as? AuthState.Challenged)?.challenge?.id == effect.challenge.id
+            }
             metrics.observe("sentinel_prompt_delivery_millis", (System.nanoTime() - started) / 1_000_000)
             report.failed.forEach { metrics.inc("sentinel_prompt_failures_total") }
             if (report.reachable) {
@@ -896,7 +894,7 @@ class SentinelCore(
     suspend fun closeStalePrompts() = promptService.closeStale()
 
     suspend fun close() {
-        promptService.closeStale()
+        promptService.shutdown()
         stopChannels()
         actors.close()
         SentinelApiHolder.instance = null

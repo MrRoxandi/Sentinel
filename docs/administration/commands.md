@@ -20,7 +20,7 @@ or the host console for administration. Check the required node and outcome befo
 | `/link <code>` | Enter a code received from the bot. |
 | `/2fa` | Status: links, sessions, recovery codes. |
 | `/2fa code <digits>` | Confirm with an authenticator code. |
-| `/2fa resend` | Send the card again. |
+| `/2fa resend` | Refresh the current login card in place, or replace it if the channel cannot edit it. |
 | `/2fa unlink <channel>` | Remove a link. |
 | `/2fa logout-all` | Revoke every session. |
 | `/2fa recover <code>` | Use a recovery code: resets all sessions. |

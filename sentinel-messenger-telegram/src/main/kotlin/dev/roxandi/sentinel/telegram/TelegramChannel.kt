@@ -12,6 +12,7 @@ import dev.roxandi.sentinel.api.LoginNotice
 import dev.roxandi.sentinel.api.LoginPrompt
 import dev.roxandi.sentinel.api.PromptOutcome
 import dev.roxandi.sentinel.api.channel.AuthChannel
+import dev.roxandi.sentinel.api.channel.DeliveryResult
 import dev.roxandi.sentinel.api.channel.Capability
 import dev.roxandi.sentinel.api.channel.ChannelContext
 import dev.roxandi.sentinel.api.channel.ChannelMessage
@@ -96,10 +97,30 @@ class TelegramChannel(
         return DeliveryRef("${to.id}:${message.messageId}")
     }
 
+    override suspend fun deliverCard(to: ChannelAccount, prompt: LoginPrompt): DeliveryResult = try {
+        super.deliverCard(to, prompt)
+    } catch (e: TelegramRateLimited) {
+        DeliveryResult.Temporary(e.retryAfterSeconds * 1_000L)
+    } catch (e: TelegramException) {
+        DeliveryResult.Permanent
+    }
+
+    override suspend fun refresh(ref: DeliveryRef, prompt: LoginPrompt) = edit(ref, prompt, null)
+
     override suspend fun conclude(ref: DeliveryRef, prompt: LoginPrompt, outcome: PromptOutcome) {
+        edit(ref, prompt, outcome)
+    }
+
+    private suspend fun edit(ref: DeliveryRef, prompt: LoginPrompt, outcome: PromptOutcome?): Boolean {
         val parts = ref.value.split(':')
-        if (parts.size != 2) return
-        api.editMessageText(parts[0], parts[1].toLongOrNull() ?: return, render(prompt, outcome))
+        require(parts.size == 2)
+        try {
+            api.editMessageText(parts[0], parts[1].toLong(), render(prompt, outcome), if (outcome == null) buttons(prompt) else null)
+        } catch (e: TelegramException) {
+            if (e.message?.contains("message to edit not found", ignoreCase = true) == true) return false
+            if (e.message?.contains("message is not modified", ignoreCase = true) != true) throw e
+        }
+        return true
     }
 
     override suspend fun deliverNotice(to: ChannelAccount, notice: LoginNotice) {

@@ -14,6 +14,9 @@ import dev.roxandi.sentinel.api.PlayerRef
 import dev.roxandi.sentinel.api.channel.SecondApprovalPrompt
 import dev.roxandi.sentinel.api.PromptOutcome
 import dev.roxandi.sentinel.api.channel.AuthChannel
+import dev.roxandi.sentinel.api.channel.DeliveryResult
+import net.dv8tion.jda.api.exceptions.ErrorResponseException
+import net.dv8tion.jda.api.requests.ErrorResponse
 import dev.roxandi.sentinel.api.channel.Capability
 import dev.roxandi.sentinel.api.channel.ChannelContext
 import dev.roxandi.sentinel.api.channel.ChannelStatus
@@ -148,17 +151,41 @@ class DiscordChannel(
         val instance = jda ?: return null
         val user = instance.retrieveUserById(to.id).await()
         val channel = user.openPrivateChannel().await()
-        val message = channel.sendMessageEmbeds(render(prompt)).addComponents(row(prompt)).await()
+        val message = suspendCancellableCoroutine<Message> { continuation ->
+            channel.sendMessageEmbeds(render(prompt)).addComponents(row(prompt)).queue({ sent ->
+                // JDA can finish a queued send after the core's delivery deadline.
+                continuation.resume(sent) { _, late, _ -> late.editMessageComponents(emptyList()).queue() }
+            }, { continuation.resumeWithException(it) })
+        }
         return DeliveryRef("${to.id}:${channel.id}:${message.id}")
     }
 
+    override suspend fun deliverCard(to: ChannelAccount, prompt: LoginPrompt): DeliveryResult = try {
+        if (jda == null) DeliveryResult.Temporary() else super.deliverCard(to, prompt)
+    } catch (e: ErrorResponseException) {
+        if (e.errorCode <= 0) DeliveryResult.Unknown else DeliveryResult.Permanent
+    }
+
+    override suspend fun refresh(ref: DeliveryRef, prompt: LoginPrompt) = edit(ref, prompt, null)
+
     override suspend fun conclude(ref: DeliveryRef, prompt: LoginPrompt, outcome: PromptOutcome) {
-        val instance = jda ?: return
+        edit(ref, prompt, outcome)
+    }
+
+    private suspend fun edit(ref: DeliveryRef, prompt: LoginPrompt, outcome: PromptOutcome?): Boolean {
+        val instance = checkNotNull(jda)
         val parts = ref.value.split(':')
-        if (parts.size != 3) return
+        require(parts.size == 3)
         val user = instance.retrieveUserById(parts[0]).await()
         val channel = user.openPrivateChannel().await()
-        channel.editMessageEmbedsById(parts[2], render(prompt, outcome)).setComponents(emptyList()).await()
+        try {
+            channel.editMessageEmbedsById(parts[2], render(prompt, outcome))
+                .setComponents(if (outcome == null) listOf(row(prompt)) else emptyList()).await()
+        } catch (e: ErrorResponseException) {
+            if (e.errorResponse == ErrorResponse.UNKNOWN_MESSAGE) return false
+            throw e
+        }
+        return true
     }
 
     override suspend fun deliverNotice(to: ChannelAccount, notice: LoginNotice) {

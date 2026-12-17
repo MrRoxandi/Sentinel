@@ -124,7 +124,7 @@ An approval issues a session so the same network is not asked again.
 | `rate-limits.per-player` | `{ requests: 3, period: 60s }` | Login attempts per player. |
 | `rate-limits.per-network` | `{ requests: 5, period: 60s }` | Login attempts per network. |
 | `rate-limits.per-channel-account` | `{ requests: 10, period: 60s }` | Code attempts and second-admin decisions per messenger account. |
-| `rate-limits.prompt-cooldown` | `15s` | Pause between `/2fa resend`. |
+| `rate-limits.prompt-cooldown` | `15s` | Per-player pause starting when `/2fa resend` is accepted, even if delivery fails. |
 
 ## audit
 
