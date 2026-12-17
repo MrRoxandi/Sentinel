@@ -65,7 +65,7 @@ whole of `messengers.yml` and `lang/`.
 | `waiting-server` | `limbo` | Velocity: backend where a challenged player waits. Empty disconnects instead. Not used with [LimboAPI](https://github.com/Elytrium/LimboAPI). |
 | `challenge-timeout` | `90s` | Time to confirm a login. |
 | `required-for.permissions` | `[sentinel.require]` | Players with any of these must have a link. |
-| `required-for.groups` | `[admin, moderator]` | LuckPerms groups that must have a link (Velocity only). |
+| `required-for.groups` | `[admin, moderator]` | Any matching `group.<name>` permission also requires a link. |
 | `staff-only` | `false` | `true` protects only the players above: nobody else is ever asked, even with a link. |
 | `challenge-when.no-session` | `true` | Ask when there is no valid session. |
 | `challenge-when.new-network` | `true` | Ask when the network differs from the session. |
@@ -74,6 +74,16 @@ whole of `messengers.yml` and `lang/`.
 | `failure-policy.storage` | `deny` | Database unreachable: `deny` or `allow`. |
 | `failure-policy.messengers` | `session-only` | No card could be delivered: `deny`, `session-only` or `allow`. A valid session never needs a card. A card goes to every linked channel at once; a channel that throws is retried twice (after 1 s and 3 s), and the player is told which channel could not be reached. |
 | `four-eyes.groups` | `[]` | Groups whose logins also need a [second admin](../features/four-eyes.md). |
+
+Paper checks permissions on the joined player. Velocity checks them on the proxy, so
+backend-only grants do not count. Both group lists use effective `group.<name>` nodes
+(for example `group.admin`), including wildcard grants. If your permission provider does
+not expose group nodes, grant `sentinel.require` directly and set `required-for.groups: []`.
+Paper now honors the shipped group list too; check these grants before upgrading.
+
+`/sentinel reload` applies `staff-only`, `required-for` and `four-eyes.groups` together
+to new login checks. A check already in progress keeps its rules. Restart when installing
+or replacing a permission plugin or changing the Velocity waiting server.
 
 ## sessions
 

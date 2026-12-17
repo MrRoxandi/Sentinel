@@ -19,7 +19,7 @@ messenger, which the thief does not have.
    authentication:
      required-for:
        permissions: [sentinel.require]
-       groups: [admin, moderator]   # LuckPerms groups, Velocity
+       groups: [admin, moderator]   # group.admin or group.moderator on the login platform
    ```
 
    For a server where a stolen staff account is a serious incident, use `preset: strict`

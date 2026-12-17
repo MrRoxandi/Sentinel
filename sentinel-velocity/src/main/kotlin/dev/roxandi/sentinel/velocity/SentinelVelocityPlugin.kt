@@ -20,7 +20,10 @@ import dev.roxandi.sentinel.core.SentinelCore
 import dev.roxandi.sentinel.core.addon.AddonManager
 import dev.roxandi.sentinel.core.addon.LoadedAddon
 import dev.roxandi.sentinel.core.cluster.ClusterCoordinator
+import dev.roxandi.sentinel.core.auth.Requirement
+import dev.roxandi.sentinel.core.auth.StaffCheck
 import dev.roxandi.sentinel.core.auth.TwoFactorRequirement
+import dev.roxandi.sentinel.core.auth.checkStaff
 import dev.roxandi.sentinel.core.auth.DiscordAccess
 import dev.roxandi.sentinel.core.config.ConfigLoader
 import dev.roxandi.sentinel.core.config.ConfigProblem
@@ -189,11 +192,9 @@ class SentinelVelocityPlugin @Inject constructor(
         val platform = VelocityPlatform(proxy, cfg.authentication.waitingServer, messages, logger, virtualLimbo)
         val luckPerms = LuckPermsBridge(proxy, logger)
         val placeholders = MiniPlaceholdersBridge(proxy)
-        val requirement = TwoFactorRequirement { player ->
-            val online = proxy.getPlayer(player.value).orElse(null) ?: return@TwoFactorRequirement false
-            val required = cfg.authentication.requiredFor
-            required.permissions.any { online.hasPermission(it) } ||
-                luckPerms.groups(player).any { it in required.groups }
+        val requirement = TwoFactorRequirement { player, policy ->
+            val online = proxy.getPlayer(player.value).orElse(null) ?: return@TwoFactorRequirement StaffCheck(Requirement.UNKNOWN)
+            policy.checkStaff(online::hasPermission)
         }
         messengers = MessengersConfigLoader(dataDir).load()
         // Without the virtual limbo, challenged players need a real backend to wait on.
@@ -266,10 +267,6 @@ class SentinelVelocityPlugin @Inject constructor(
             channelStorage = channelData,
             approvals = approvals,
             geo = geo,
-            fourEyesCheck = { player ->
-                val groups = config().authentication.fourEyes.groups
-                groups.isNotEmpty() && luckPerms.groups(player).any { it in groups }
-            },
         )
         if (cfg.metrics.enabled) {
             metricsServer = runCatching {
@@ -296,7 +293,7 @@ class SentinelVelocityPlugin @Inject constructor(
             coordinator.start { event -> core.applyClusterEvent(event) }
         }
 
-        proxy.eventManager.register(this, VelocityGateListener(core, scope, { config().authentication.waitingServer.takeIf { virtualLimbo == null } }) { config().authentication.enabled })
+        proxy.eventManager.register(this, VelocityGateListener(core, scope, ::config, virtualLimbo != null))
         registerCommands()
         started = true
 

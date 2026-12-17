@@ -50,6 +50,7 @@ authentication:
   challenge-timeout: 90s
 
   # Who must have a linked channel. Players outside these sets may link voluntarily.
+  # Groups check group.<name> on Paper or the Velocity proxy.
   required-for:
     permissions: [sentinel.require]
     groups: [admin, moderator]
@@ -72,7 +73,7 @@ authentication:
     messengers: session-only
 
   # Logins of these groups also need a second admin (messengers.yml: service-channel,
-  # admin-roles). Velocity reads LuckPerms groups, Paper the group.<name> permission.
+  # admin-roles). Both platforms check the group.<name> permission.
   four-eyes:
     groups: []
 

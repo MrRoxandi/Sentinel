@@ -23,7 +23,7 @@ storage:
 authentication:
   # Velocity without LimboAPI: backend where a challenged player waits.   (restart)
   waiting-server: limbo
-  # Who must link a channel. On Paper use the permission; groups are LuckPerms (Velocity).
+  # Who must link a channel. Groups check group.<name> on Paper or the Velocity proxy.
   required-for:
     permissions: [sentinel.require]
     groups: [admin, moderator]

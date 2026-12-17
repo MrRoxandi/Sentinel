@@ -37,7 +37,7 @@ Which versions were tested by hand is listed in [supported versions](compatibili
 ## Making 2FA mandatory
 
 Players link voluntarily unless they match `authentication.required-for`: the permission
-`sentinel.require`, or on Velocity one of the listed LuckPerms groups. A player who must use
+`sentinel.require` or a listed group permission such as `group.admin` on the login platform. A player who must use
 2FA and has no link is disconnected with instructions, so link staff accounts **before**
 granting the permission.
 

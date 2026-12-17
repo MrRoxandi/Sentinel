@@ -10,6 +10,8 @@ import dev.roxandi.sentinel.core.policy.ChallengeWhen
 import dev.roxandi.sentinel.core.config.AccessConfig
 import dev.roxandi.sentinel.core.config.AccessRule
 import dev.roxandi.sentinel.core.config.DiscordRoleRef
+import dev.roxandi.sentinel.core.config.FourEyesConfig
+import dev.roxandi.sentinel.core.config.RequiredForConfig
 import dev.roxandi.sentinel.core.config.SentinelConfig
 import dev.roxandi.sentinel.core.model.CheckVerdict
 import dev.roxandi.sentinel.core.model.ConnectionInfo
@@ -48,7 +50,9 @@ class AuthInspectorTest {
 
     private fun inspector(
         discordAccess: DiscordAccess? = null,
-        fourEyes: suspend (PlayerId) -> Boolean = { false },
+        requirements: TwoFactorRequirement = TwoFactorRequirement { _, policy ->
+            policy.checkStaff { required && it == "sentinel.require" }
+        },
         geo: GeoProvider? = null,
         linkingAvailable: Boolean = true,
         bypassed: Boolean = false,
@@ -57,11 +61,10 @@ class AuthInspectorTest {
         links = links,
         sessions = sessions,
         bans = bans,
-        requirements = { required },
+        requirements = requirements,
         config = { config },
         clock = clock,
         discordAccess = discordAccess,
-        fourEyes = fourEyes,
         geo = geo,
         linkingAvailable = { linkingAvailable },
         bypassed = { bypassed },
@@ -251,9 +254,49 @@ class AuthInspectorTest {
     }
 
     @Test
+    fun `staff only defers linked players and uses one snapshot through reload`() = runBlocking {
+        links.add(player, ChannelId.DISCORD)
+        val initial = AuthenticationConfig(staffOnly = true, requiredFor = RequiredForConfig(setOf("old"), emptySet()))
+        config = SentinelConfig(authentication = initial)
+        assertTrue(!initial.canUseDialog())
+        val updated = initial.copy(
+            requiredFor = RequiredForConfig(setOf("new"), setOf("team")),
+            fourEyes = FourEyesConfig(setOf("team")),
+        )
+        var node = "new"
+        val inspector = inspector(requirements = { _, policy ->
+            config = config.copy(authentication = updated)
+            policy.checkStaff { it == node }
+        })
+        assertEquals(CheckVerdict.NotRequired, inspector.inspect(conn()))
+        assertTrue(inspector.inspect(conn()) is CheckVerdict.ChallengeNeeded)
+        node = "group.team"
+        assertTrue((inspector.inspect(conn()) as CheckVerdict.ChallengeNeeded).secondApproval)
+        node = "old"
+        assertEquals(CheckVerdict.NotRequired, inspector.inspect(conn()))
+    }
+
+    @Test
+    fun `unknown permissions cannot exempt staff or unlinked accounts`() = runBlocking {
+        val inspector = inspector(requirements = { _, _ -> StaffCheck(Requirement.UNKNOWN) })
+        val denied = CheckVerdict.AccessDenied("auth.unavailable")
+        assertEquals(denied, inspector.inspect(conn()))
+        links.add(player, ChannelId.DISCORD)
+        assertTrue(config.authentication.canUseDialog())
+        assertTrue(inspector.inspect(conn()) is CheckVerdict.ChallengeNeeded)
+        config = config.copy(authentication = AuthenticationConfig(staffOnly = true))
+        assertEquals(denied, inspector.inspect(conn()))
+        assertEquals(denied, inspector(requirements = { _, _ -> error("lookup failed") }).inspect(conn()))
+    }
+
+    @Test
     fun `a four-eyes player gets the second approval flag`() = runBlocking {
         links.add(player, ChannelId.DISCORD)
-        val verdict = inspector(fourEyes = { true }).inspect(conn()) as CheckVerdict.ChallengeNeeded
+        config = config.copy(authentication = AuthenticationConfig(fourEyes = FourEyesConfig(setOf("admin"))))
+        assertTrue(!config.authentication.canUseDialog())
+        val verdict = inspector(requirements = { _, policy ->
+            policy.checkStaff { it == "group.admin" }
+        }).inspect(conn()) as CheckVerdict.ChallengeNeeded
         assertTrue(verdict.secondApproval)
     }
 

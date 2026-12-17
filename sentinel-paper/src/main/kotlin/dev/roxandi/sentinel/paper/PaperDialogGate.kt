@@ -4,6 +4,7 @@
 package dev.roxandi.sentinel.paper
 
 import dev.roxandi.sentinel.core.CodeResult
+import dev.roxandi.sentinel.core.auth.canUseDialog
 import dev.roxandi.sentinel.core.model.Challenge
 import dev.roxandi.sentinel.core.model.ConnectionInfo
 import dev.roxandi.sentinel.core.model.PlayerId
@@ -45,9 +46,10 @@ class PaperDialogGate(
         val connection = event.connection
         val uuid = connection.profile.id ?: return
         val name = connection.profile.name ?: return
-        if (!config.authentication.enabled || config.authentication.fourEyes.groups.isNotEmpty()) return
+        if (!config.authentication.canUseDialog()) return
         if (plugin.core.integrations().isNotEmpty()) return
-        if (runBlocking { plugin.links.forPlayer(PlayerId(uuid)) }.isEmpty()) return
+        val links = runBlocking { plugin.links.forPlayer(PlayerId(uuid)) }
+        if (links.none { plugin.core.qualifiedChannel(it.channel, config) }) return
 
         val locale = runBlocking { plugin.accounts.get(PlayerId(uuid)) }?.locale ?: config.localization.defaultLocale
         val conn = ConnectionInfo(
@@ -62,7 +64,7 @@ class PaperDialogGate(
         world.connections[uuid] = conn
         try {
             plugin.scope.launch {
-                runCatching { plugin.core.gate(conn) }
+                runCatching { plugin.core.gate(conn, config) }
                     .onFailure { waiting.outcome.complete(plugin.messages.render(locale, "auth.unavailable")) }
             }
             val refusal = runCatching {

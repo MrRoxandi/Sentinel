@@ -18,8 +18,8 @@ discord:
   admin-roles: ["345678901234567890"]
 ```
 
-The player must be in one of the configured LuckPerms groups (Velocity) or have the
-`group.<name>` permission (Paper). On Paper such servers use the in-world hold instead of the
+The player must have a configured `group.<name>` permission on the proxy (Velocity)
+or server (Paper). On Paper such servers use the in-world hold instead of the
 login dialog. The service channel must be a text channel the bot can
 write to; admins are recognised by `admin-roles` (role ids, not user ids).
 
