@@ -1,5 +1,8 @@
 # Second-admin approval (four eyes)
 
+**Sentinel 2.2 (expected) · Paper or Velocity.** Have a working Discord bot and a
+second administrator with an eligible role. Test that one approval alone cannot grant entry.
+
 For sensitive groups a login needs two independent approvals: the player in their own
 messenger, then an admin in the Discord service channel.
 
@@ -61,3 +64,5 @@ write to; admins are recognised by `admin-roles` (role ids, not user ids).
 - `admin-roles` must be non-empty; otherwise no admin can press the button (fail closed).
 - A challenge has one timeout shared by the player and the second admin.
 - The service card is Discord-only; Telegram/VK admin approvals are not implemented.
+
+Next: [reconnect without a session](../getting-started/staff-rollout.md#check-enforcement) and verify both approvals.

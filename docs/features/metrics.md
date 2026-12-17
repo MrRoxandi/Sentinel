@@ -1,5 +1,8 @@
 # Metrics
 
+**Sentinel 2.2 (expected) · Paper or Velocity.** With config and local host access,
+enable the endpoint to read counters from the server.
+
 Sentinel keeps a small in-process registry and can expose it as Prometheus text. The
 endpoint is off by default and binds to loopback:
 
@@ -51,3 +54,5 @@ metrics:
 ```
 
 in `config.yml` (restart), or for every plugin in `plugins/bStats/config.yml`.
+
+Next: [compare counters with the login logs](../administration/logging.md#while-running).

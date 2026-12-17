@@ -1,26 +1,32 @@
 # Installation
 
-## Requirements
+**Sentinel 2.2 (expected) · standalone Paper or Velocity.** Check [Java, server and integration versions](compatibility.md)
+and have a bot and independent console access ready. Result: a running plugin ready for a test admin.
 
-- Java 21 (Paper 26.x servers need Java 25).
-- Velocity 3.4+ for a network, or Paper 1.21.x / 26.x for a single server.
-- At least one bot (Discord, Telegram or VK), or the TOTP addon.
+Check the runtime in the same service environment that launches the server or proxy:
 
-Which versions were tested by hand is listed in [supported versions](compatibility.md).
+```sh
+java -version
+```
 
-## Which jar
+## Paper
 
-| Jar | Where |
-| --- | --- |
-| `Sentinel-Velocity` | `plugins/` of the proxy. Install nothing on the backends. |
-| `Sentinel-Paper` | `plugins/` of a server without a proxy. |
-| `Sentinel-TOTP` | Optional, into `plugins/sentinel/addons/` (Velocity) or `plugins/Sentinel/addons/` (Paper). |
+1. Stop the standalone server. Copy the `Sentinel-Paper` jar from the
+   [matching release](https://github.com/MrRoxandi/Sentinel/releases) into `plugins/`.
+2. Continue with [first start](#first-start). Edit files in `plugins/Sentinel/`.
+
+## Velocity
+
+1. Stop the proxy. Copy the `Sentinel-Velocity` jar from the
+   [matching release](https://github.com/MrRoxandi/Sentinel/releases) into the proxy's `plugins/` only.
+2. Restrict backend access to the proxy and verify forwarding. Choose LimboAPI or a dedicated
+   waiting backend below. Continue with [first start](#first-start) in `plugins/sentinel/`.
 
 ## First start
 
 1. Start the server once. Sentinel writes `config.yml`, `messengers.yml`, `roles.yml` and
-   `lang/` into its data directory. Without a bot token it runs in **observation mode**: it
-   holds nobody and says in the log what is missing, so installing it never locks anyone out.
+   `lang/` into its data directory. Keep public joins closed during setup. On a fresh
+   install, [stage the staff policy](staff-rollout.md#staff-policy) before any staff join.
 2. Open [messengers.yml](../configuration/messengers.md), enable the bots you use and give
    them tokens. Disable the others: the shipped file has Discord and Telegram enabled with
    placeholder ids.
@@ -28,11 +34,11 @@ Which versions were tested by hand is listed in [supported versions](compatibili
    [LimboAPI](https://github.com/Elytrium/LimboAPI), which needs no configuration, or create
    a small backend and set `authentication.waiting-server` in
    [config.yml](../configuration/config.md) to its name.
-   Pick the LimboAPI release that matches your proxy: 1.2.0 needs Java 25 and a recent
-   Velocity, and shuts an older proxy down.
+   Check [LimboAPI compatibility](compatibility.md) before restarting: an incompatible
+   build can shut down the proxy.
 4. Restart. Check the log: Sentinel prints its setup and warns about missing tokens and other
    risky settings.
-5. Join and run `/link`. Send the shown code to the bot.
+5. Run `sentinel doctor` in the console. Continue with [the first link](staff-rollout.md#first-link).
 
 ## Making 2FA mandatory
 
@@ -50,3 +56,6 @@ still asked, and `failure-policy.messengers` applies when no card can be deliver
 Tokens and the database password may be written as `${ENVIRONMENT_VARIABLE}`. Keep
 `secret.key` from the data directory in your backups and out of version control: TOTP and
 Linked Roles secrets cannot be read without it.
+
+Next: [verify the channel and protect one staff account](staff-rollout.md#first-link).
+For an authenticator instead of a bot, see [TOTP setup](../features/totp.md).

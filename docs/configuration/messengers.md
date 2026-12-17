@@ -1,5 +1,8 @@
 # messengers.yml
 
+**Sentinel 2.2 (expected) · Paper or Velocity.** Have a bot and access to its settings.
+After a restart, doctor should report the chosen channel connected.
+
 Read at startup; restart to apply changes. Tokens and the client secret accept
 `${ENVIRONMENT_VARIABLE}`. A messenger without a section is disabled.
 
@@ -53,3 +56,5 @@ Use a community token with access to messages, and enable Bots Long Poll in the 
 ## Proxy
 
 All messenger clients honour the `HTTP_PROXY` and `HTTPS_PROXY` environment variables.
+
+Next: [finish platform setup and restart](../getting-started/installation.md#first-start).

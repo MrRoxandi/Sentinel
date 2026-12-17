@@ -1,7 +1,11 @@
 # Addons
 
+**Sentinel 2.2 (expected) · Paper or Velocity.** With JDK 21 and the matching
+`sentinel-api`, build and test a channel or primary-auth integration.
+
 Sentinel discovers channels and primary-auth integrations from jars in
-`plugins/sentinel/addons/`. The built-in Discord, Telegram and VK channels use the same
+`plugins/sentinel/addons/` (Velocity) or `plugins/Sentinel/addons/` (Paper).
+The built-in Discord, Telegram and VK channels use the same
 contract; an addon has no extra privileges.
 
 ## Jar
@@ -155,3 +159,5 @@ with `via` and `secondVia` for the two channels. This live stream has no replay.
 
 `sentinel-api` follows semver. `apiVersion` is the major number; binary compatibility is
 checked by the API module.
+
+Next: [install on a test instance](../getting-started/installation.md) and [check startup logs](../administration/logging.md#at-startup).

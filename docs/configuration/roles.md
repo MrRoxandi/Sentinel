@@ -1,5 +1,8 @@
 # Roles and groups
 
+**Sentinel 2.2 (expected) · Velocity.** With a Discord bot allowed to manage the
+target roles, map linked players to guild roles.
+
 Reference for `roles.yml`. Role sync runs on **Velocity only**; Paper ignores this file. The `group`, `permission` and `placeholder` conditions are
 evaluated through the LuckPerms and MiniPlaceholders bridges on Velocity; PlaceholderAPI on
 Paper is not supported.
@@ -169,3 +172,5 @@ access:
       require-link: discord
       require-discord-role: { guild: "987654321098765432", role: "333333333333333333" }
 ```
+
+Next: [sync a test player](../administration/commands.md#administrators) and verify the resulting roles.

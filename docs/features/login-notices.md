@@ -1,5 +1,8 @@
 # Login notices from a new address
 
+**Sentinel 2.2 (expected) · Paper or Velocity.** With a linked messenger and a valid
+session, check when a change of address sends a notice.
+
 A session covers a network, not a single address: with `sessions.ipv4-prefix: 24`, or with
 `bind-to-network: false`, another address can log in through the same session without a
 card. Sentinel remembers the exact address each session was last used from. When a login
@@ -59,3 +62,5 @@ Texts are `notice.title`, `notice.time`, `notice.not-me`, `notice.frozen` and
 `sentinel_sessions.last_address` (schema v7) holds the full address of the last login
 through the session, set on grant and on every session login. It is removed with the
 session.
+
+Next: [compare the notice to login history](history.md).
