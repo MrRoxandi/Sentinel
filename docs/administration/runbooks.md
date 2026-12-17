@@ -51,9 +51,9 @@ that a specific private chat receives cards.
 
 ## Observation versus enforcement
 
-1. `observation` means no channel loaded. In this build an unlinked required account
-   can pass while linking is unavailable. Existing links may still trigger a challenge
-   and delivery failure. A loaded but down bot is a different condition.
+1. `observation` is for fresh setup only. An unlinked required account can pass.
+   Existing links may still trigger a challenge. A [configured deployment](../getting-started/installation.md#startup-and-recovery)
+   keeps enforcing enrollment when bots are unavailable.
 2. Restrict joins. Resolve `token-missing` or `channel-down`; check `auth-disabled`
    and `policy-allow`. Restore `authentication.enabled: true`, storage `deny` and
    messenger `session-only` or `deny`. Restart and confirm a required **unlinked**
@@ -66,7 +66,7 @@ that a specific private chat receives cards.
    Also check `lpv user StaffTest permission check group.staff` for the network recipe.
    Check contexts, inherited wildcards and negative nodes on the correct side.
 2. Compare with `authentication.required-for.permissions` and `.groups` in **config.yml**.
-   Either match suffices on Velocity; Paper uses the permission only. With
+   Either match suffices on both platforms. With
    `staff-only: true`, links alone do not qualify. Use the [Paper recipe](../getting-started/paper.md)
    for linked dialog logins where permissions are unavailable.
 3. Enroll before granting the narrowest matching permission. Restart after selector

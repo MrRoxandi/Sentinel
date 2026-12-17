@@ -26,7 +26,7 @@ waiting location changes.
 | `database-failed` · query failed | Storage unavailable | Compare `config.yml` → `storage` with the service or file permissions | Restore access to the existing database |
 | `token-missing` · enabled bot has no token | Empty environment variable | Check variable presence in the service environment without printing it | Set the referenced variable or disable the unused bot in [messengers.yml](../configuration/messengers.md) |
 | `channel-down` · bot offline | Rejected credentials or missing bot permissions | Check the channel startup error | Correct the rejected setting or missing permission |
-| `observation` · no channel loaded | No configured channel started | Check enabled bots and startup log | Configure a working bot before requiring links |
+| `observation` · required unlinked players pass | Fresh setup | Check [deployment mode](../getting-started/installation.md#startup-and-recovery) | Configure a working bot and restart before requiring links |
 | `auth-disabled` · nobody challenged | Gate switched off | Check `authentication.enabled` | After enrollment, set it to `true` |
 | `policy-allow` · login during outage | Fail-open policy | Check the reported `authentication.failure-policy` path | Restore the dependency, then review [failure behavior](../configuration/config.md#authentication) before tightening |
 | `four-eyes` · second approval fails | Missing Discord channel or roles | Check `discord.service-channel` and `discord.admin-roles` | Set the missing [channel or role IDs](../features/four-eyes.md#configuration) |

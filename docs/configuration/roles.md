@@ -166,8 +166,8 @@ Semantics:
    a game-side group never becomes permanent through the round trip.
 5. If the member cannot be read (bot offline, member left), nothing is changed.
 
-The group is still a LuckPerms group: access rules (`access.servers`) and `required-for`
-groups use the normal LuckPerms data. The reverse direction requires the group mutations
+The group is still a LuckPerms group. For `required-for`, verify that the effective
+`group.<name>` permission is granted. The reverse direction requires the group mutations
 through the LuckPerms bridge.
 
 ## Bridges
