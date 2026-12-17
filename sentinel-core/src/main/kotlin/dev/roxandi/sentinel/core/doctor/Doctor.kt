@@ -4,6 +4,7 @@
 package dev.roxandi.sentinel.core.doctor
 
 import dev.roxandi.sentinel.api.channel.ChannelStatus
+import dev.roxandi.sentinel.core.DeploymentMode
 import dev.roxandi.sentinel.core.config.MessengersConfig
 import dev.roxandi.sentinel.core.config.SentinelConfig
 import dev.roxandi.sentinel.core.policy.FailurePolicy
@@ -24,6 +25,7 @@ object Doctor {
         messengers: MessengersConfig,
         channels: Map<String, ChannelStatus>,
         databaseError: String?,
+        mode: DeploymentMode,
     ): List<Finding> = buildList {
         val storage = config.storage.type.name.lowercase()
         add(
@@ -40,14 +42,25 @@ object Doctor {
             "vk" to (messengers.vk.enabled to messengers.vk.token),
         ).forEach { (name, setting) ->
             val (enabled, token) = setting
-            if (enabled && token.isBlank()) add(Finding(Severity.ERROR, "token-missing", mapOf("channel" to name)))
+            if (enabled && token.isBlank() && mode != DeploymentMode.OBSERVATION) {
+                add(Finding(Severity.ERROR, "token-missing", mapOf("channel" to name)))
+            }
         }
 
-        if (channels.isEmpty()) add(Finding(Severity.WARN, "observation"))
+        when (mode) {
+            DeploymentMode.OBSERVATION -> add(Finding(Severity.WARN, "observation"))
+            DeploymentMode.READY -> add(Finding(Severity.OK, "mode-ready"))
+            DeploymentMode.CONFIGURED, DeploymentMode.STARTING ->
+                add(Finding(Severity.WARN, "mode-starting", mapOf("mode" to mode.name)))
+            DeploymentMode.MAINTENANCE -> add(Finding(Severity.WARN, "auth-disabled"))
+            else -> add(Finding(Severity.ERROR, "mode-unavailable", mapOf("mode" to mode.name)))
+        }
         channels.forEach { (name, status) ->
             add(
                 if (status == ChannelStatus.READY) {
                     Finding(Severity.OK, "channel-ok", mapOf("channel" to name))
+                } else if (status == ChannelStatus.CONNECTING) {
+                    Finding(Severity.WARN, "channel-starting", mapOf("channel" to name))
                 } else {
                     Finding(Severity.ERROR, "channel-down", mapOf("channel" to name, "status" to status.name.lowercase()))
                 },
@@ -55,7 +68,6 @@ object Doctor {
         }
 
         val auth = config.authentication
-        if (!auth.enabled) add(Finding(Severity.WARN, "auth-disabled"))
         if (auth.failurePolicy.storage == FailurePolicy.ALLOW) {
             add(Finding(Severity.WARN, "policy-allow", mapOf("path" to "authentication.failure-policy.storage")))
         }

@@ -5,6 +5,11 @@ package dev.roxandi.sentinel.paper
 
 import dev.roxandi.sentinel.api.ChannelId
 import dev.roxandi.sentinel.core.log.Log
+import dev.roxandi.sentinel.core.Deployment
+import org.bukkit.event.EventHandler
+import org.bukkit.event.EventPriority
+import org.bukkit.event.Listener
+import org.bukkit.event.player.AsyncPlayerPreLoginEvent
 import dev.roxandi.sentinel.core.log.warnOnFailure
 import dev.roxandi.sentinel.core.log.Startup
 import dev.roxandi.sentinel.core.SentinelCore
@@ -108,27 +113,38 @@ class SentinelPaperPlugin : JavaPlugin() {
     }.isSuccess
 
     override fun onEnable() {
+        val deployment = Deployment(dataFolder.toPath())
+        server.pluginManager.registerEvents(object : Listener {
+            @EventHandler(priority = EventPriority.HIGHEST)
+            fun onLogin(event: AsyncPlayerPreLoginEvent) {
+                if (deployment.blocked) {
+                    event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, MessageLoader.startupDenial)
+                }
+            }
+        }, this)
+        deployment.boot { start(deployment) }
+    }
+
+    private fun start(deployment: Deployment) {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         configLoader = ConfigLoader(dataFolder.toPath())
         configLoader.installDefaults()
         Startup.banner(pluginMeta.version, "${server.name} ${server.minecraftVersion}")
         val loaded = configLoader.load()
         if (!loaded.ok) {
-            logger.severe("Sentinel configuration is invalid; the plugin is disabled:")
             loaded.problems.forEach { logger.severe("  $it") }
-            return
+            error("Invalid Sentinel configuration")
         }
-        val cfg = loaded.config ?: return
+        val cfg = checkNotNull(loaded.config)
         configRef.set(cfg)
         Log.debugEnabled = cfg.debug
 
-        val store = try {
-            SentinelDatabase.open(cfg.storage, dataFolder.toPath()).also { Migrator(it).migrate() }
-        } catch (e: Exception) {
-            Log.error("Cannot open the Sentinel database; the plugin is disabled", e)
-            return
-        }
+        messengers = MessengersConfigLoader(dataFolder.toPath()).load()
+        deployment.configured(cfg, messengers)
+        val store = SentinelDatabase.open(cfg.storage, dataFolder.toPath())
         database = store
+        Migrator(store).migrate()
+        deployment.storageReady()
         messages = MessageLoader.load(dataFolder.toPath(), cfg.localization.defaultLocale)
 
         accounts = AccountRepository(store)
@@ -147,7 +163,6 @@ class SentinelPaperPlugin : JavaPlugin() {
         platform = PaperPlatform(this, messages)
 
         val requirement = TwoFactorRequirement(platform::staffCheck)
-        messengers = MessengersConfigLoader(dataFolder.toPath()).load()
         Startup.report(cfg, messengers, needsWaitingServer = false)
         if (cfg.cluster.enabled) logger.warning("cluster.enabled has no effect on Paper")
         val discord = if (messengers.discord.enabled && messengers.discord.token.isNotBlank()) DiscordChannel(messengers.discord, messages) else null
@@ -157,6 +172,7 @@ class SentinelPaperPlugin : JavaPlugin() {
         }
 
         core = SentinelCore(
+            deployment = deployment,
             scope = scope,
             dataDirectory = dataFolder.toPath(),
             configProvider = ::config,
@@ -217,6 +233,7 @@ class SentinelPaperPlugin : JavaPlugin() {
             if (messengers.vk.enabled && messengers.vk.token.isNotBlank() && ChannelId.VK !in disabled) add(VkChannel(messengers.vk, messages))
         }
         val coordinator = clusterCoordinator
+        core.monitorChannels()
         if (coordinator == null) {
             scope.launch {
                 runCatching { core.start(channels) }

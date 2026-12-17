@@ -49,6 +49,19 @@ class PromptServiceTest {
     )
 
     @Test
+    fun `registration alone and failed startup cannot deliver even if adapter reports ready`() = runTest {
+        val channel = FakeChannel(ChannelId.TELEGRAM)
+        registry.register(channel, starting = true)
+        links.add(channel.id)
+        assertFalse(service.send(challenge).reachable)
+        registry.started(channel.id, false)
+        assertFalse(service.send(challenge).reachable)
+        assertEquals(0, channel.calls)
+        registry.started(channel.id, true)
+        assertTrue(service.send(challenge).reachable)
+    }
+
+    @Test
     fun `a failing call is retried until it goes through`() = runTest {
         val flaky = FakeChannel(ChannelId.TELEGRAM, failures = 2)
         registry.register(flaky)

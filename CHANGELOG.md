@@ -8,8 +8,8 @@ All notable changes to Sentinel are documented here. The format follows
 
 ### Added
 
-- Observation mode: while no channel is loaded, nobody is locked out and the log names the
-  players who would have to link. A messenger enabled without a token is not started.
+- Observation is limited to fresh setup. Configured deployments keep enforcing through
+  channel outages and block logins on startup failure unless maintenance is enabled.
 - `sentinel bypass <player> <minutes>`, a console-only emergency login, audited.
 - `/sentinel doctor` checks the database, tokens, channels, policies, where players wait,
   forwarding, the login dialog and primary auth.

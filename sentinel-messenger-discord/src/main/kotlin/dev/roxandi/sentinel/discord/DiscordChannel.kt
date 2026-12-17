@@ -126,10 +126,10 @@ class DiscordChannel(
                     },
                 )
             }
+            _status.value = ChannelStatus.CONNECTING
             val instance = withContext(Dispatchers.IO) { builder.build() }
             jda = instance
             linkedRoles.register(instance)
-            _status.value = ChannelStatus.CONNECTING
         } catch (e: Exception) {
             _status.value = ChannelStatus.DOWN
             ctx.scope.let { }
@@ -256,6 +256,15 @@ class DiscordChannel(
         return runCatching {
             guild.retrieveMemberById(userId).await().roles.map { it.id }.toSet()
         }.getOrNull()
+    }
+
+    override fun onStatusChange(event: net.dv8tion.jda.api.events.StatusChangeEvent) {
+        if (event.jda !== jda) return
+        when (event.newStatus) {
+            JDA.Status.CONNECTED -> _status.value = ChannelStatus.READY
+            JDA.Status.DISCONNECTED, JDA.Status.SHUTDOWN, JDA.Status.FAILED_TO_LOGIN -> _status.value = ChannelStatus.DOWN
+            else -> Unit
+        }
     }
 
     override fun onReady(event: net.dv8tion.jda.api.events.session.ReadyEvent) {

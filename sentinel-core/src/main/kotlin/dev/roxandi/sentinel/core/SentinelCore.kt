@@ -29,6 +29,7 @@ import dev.roxandi.sentinel.api.LoginNotice
 import dev.roxandi.sentinel.api.channel.ChannelStorage
 import dev.roxandi.sentinel.api.addon.AuthIntegration
 import dev.roxandi.sentinel.api.channel.ChannelContext
+import dev.roxandi.sentinel.api.channel.ChannelStatus
 import dev.roxandi.sentinel.core.auth.ActorRegistry
 import dev.roxandi.sentinel.core.auth.AuthInspector
 import dev.roxandi.sentinel.core.auth.AuthReducer
@@ -120,6 +121,7 @@ enum class CodeResult {
 class SentinelCore(
     private val scope: CoroutineScope,
     private val dataDirectory: Path,
+    private val deployment: Deployment,
     private val configProvider: () -> SentinelConfig,
     private val accounts: AccountsPort,
     private val links: LinksPort,
@@ -158,7 +160,7 @@ class SentinelCore(
         discordAccess = discordAccess,
         channelQualified = ::qualifiedChannel,
         geo = geo,
-        linkingAvailable = { channels.all().isNotEmpty() },
+        mode = { mode(cfg = it) },
         bypassed = { player -> bypasses[player]?.isAfter(clock.instant()) == true },
     )
     private val promptService = PromptService(channels, links, prompts, configProvider, clock) { player ->
@@ -212,7 +214,7 @@ class SentinelCore(
         override val events: SharedFlow<SentinelEvent> = sentinelEvents
 
         override fun registerChannel(channel: AuthChannel) {
-            scope.launch { registerChannel(channel) }
+            registerChannelAsync(channel)
         }
     }
 
@@ -222,35 +224,46 @@ class SentinelCore(
 
     suspend fun start(channelsToStart: List<AuthChannel>) {
         // Channels start on their own thread: a slow gateway must not delay the gate.
-        channelsToStart.forEach { channel -> scope.launch { registerChannel(channel) } }
-        scope.launch {
-            delay(CHANNEL_START_TIMEOUT_MS)
-            Log.info("Channels: ${channelStatuses().ifEmpty { "none" }}")
-        }
+        channelsToStart.forEach { registerChannelAsync(it) }
+        deployment.channelsRegistered()
         promptService.closeStale()
     }
 
-    suspend fun registerChannel(channel: AuthChannel, directory: Path = dataDirectory) {
-        if (!channels.register(channel)) {
+    fun registerChannelAsync(channel: AuthChannel, directory: Path = dataDirectory) {
+        deployment.enforce()
+        if (!channels.register(channel, starting = true)) {
             Log.warn("Channel ${channel.id} is registered twice; the second one is ignored")
             return
         }
-        startChannel(channel, contextFor(directory))
+        scope.launch { startChannel(channel, directory) }
     }
 
-    private suspend fun startChannel(channel: AuthChannel, context: ChannelContext) {
-        runCatching {
-            val started = withTimeoutOrNull(CHANNEL_START_TIMEOUT_MS) { channel.start(context) }
-            if (started == null) {
-                Log.warn("Channel ${channel.id} did not start within ${CHANNEL_START_TIMEOUT_MS / 1000}s")
-            } else {
-                Log.info("Channel ${channel.id} started (${channel.status().name.lowercase()})")
+    private suspend fun startChannel(channel: AuthChannel, directory: Path) {
+        val started = runCatching {
+            withTimeoutOrNull(CHANNEL_START_TIMEOUT_MS) { channel.start(contextFor(directory)) }
+        }.warnOnFailure { "Channel ${channel.id} failed to start" }.getOrNull() != null
+        channels.started(channel.id, started)
+        if (!started) Log.warn("Channel ${channel.id} failed or timed out; check credentials and connectivity")
+        mode()
+    }
+
+    private fun statuses() = channels.all().associate { it.id.value to channels.status(it) }
+
+    private fun mode(statuses: Map<String, ChannelStatus> = statuses(), cfg: SentinelConfig = configProvider()) =
+        deployment.mode(cfg.authentication.enabled, statuses.filterKeys { qualifiedChannel(ChannelId(it), cfg) }.values)
+
+    fun monitorChannels() {
+        mode()
+        scope.launch {
+            var previous: Map<String, ChannelStatus>? = null
+            while (true) {
+                val current = statuses()
+                mode(current)
+                if (previous != current) Log.info("Channels: ${current.ifEmpty { "none" }}")
+                previous = current
+                delay(1_000)
             }
-        }.warnOnFailure { "Channel ${channel.id} failed to start" }
-    }
-
-    fun registerChannelAsync(channel: AuthChannel, directory: Path = dataDirectory) {
-        scope.launch { registerChannel(channel, directory) }
+        }
     }
 
     fun attachCluster(coordinator: ClusterCoordinator) {
@@ -258,14 +271,17 @@ class SentinelCore(
     }
 
     suspend fun startChannels(list: List<AuthChannel>) {
+        deployment.channelsRegistered()
         list.forEach { channel ->
-            if (channels.get(channel.id) == null) channels.register(channel)
-            startChannel(channel, contextFor())
+            if (!channels.register(channel, starting = true)) channels.starting(channel.id)
+            startChannel(channel, dataDirectory)
         }
     }
 
     suspend fun stopChannels() {
+        deployment.channelsRegistered()
         channels.all().forEach { channel ->
+            channels.started(channel.id, false)
             runCatching { withTimeoutOrNull(5_000) { channel.stop() } }
                 .warnOnFailure { "Channel ${channel.id} failed to stop" }
         }
@@ -308,12 +324,12 @@ class SentinelCore(
         val databaseError = runCatching { accounts.findByName("\u0000doctor") }
             .exceptionOrNull()
             ?.let { it.message ?: it::class.simpleName ?: "error" }
-        val statuses = channels.all().associate { it.id.value to it.status() }
-        return dev.roxandi.sentinel.core.doctor.Doctor.common(configProvider(), messengers, statuses, databaseError)
+        val statuses = statuses()
+        return dev.roxandi.sentinel.core.doctor.Doctor.common(configProvider(), messengers, statuses, databaseError, mode(statuses))
     }
 
     fun channelStatuses(): Map<String, String> =
-        channels.all().associate { it.id.value to it.status().name }
+        statuses().mapValues { it.value.name }
 
     suspend fun gate(conn: ConnectionInfo, cfg: SentinelConfig = configProvider()): GateResult {
         val existing = gates[conn.connectionId]
@@ -477,7 +493,7 @@ class SentinelCore(
         channel: ChannelId,
         show: (Component) -> Unit,
     ): LinkResult? {
-        val flow = channels.get(channel)?.linking as? LinkingFlow.InGameSetup ?: return null
+        val flow = channels.ready(channel)?.linking as? LinkingFlow.InGameSetup ?: return null
         if (!canManageLinks(player)) return null
         // Checked first: running the setup would replace the secret of the existing link.
         if (links.exists(player, channel)) return LinkResult.AlreadyLinked(player.value)
@@ -520,7 +536,7 @@ class SentinelCore(
         val challenge = (actors.get(player)?.state?.value as? AuthState.Challenged)?.challenge
             ?: return CodeResult.NO_CHALLENGE
         for (link in links.forPlayer(player)) {
-            val channel = channels.get(link.channel) ?: continue
+            val channel = channels.ready(link.channel) ?: continue
             if (Capability.CODE_VERIFICATION !in channel.capabilities) continue
             val account = ChannelAccount(link.channel, link.externalId)
             if (!accountLimiter.tryAcquireAll(listOf(account))) return CodeResult.RATE_LIMITED
@@ -804,7 +820,7 @@ class SentinelCore(
                 requestedBy = effect.requestedBy,
                 locale = java.util.Locale.forLanguageTag(locale),
             )
-            val ref = channels.get(ChannelId.DISCORD)?.sendSecondApproval(prompt)
+            val ref = channels.ready(ChannelId.DISCORD)?.sendSecondApproval(prompt)
                 ?: return AuthEvent.SecondApprovalFailed(effect.challenge.id)
             secondPrompts[effect.challenge.id] = ref
             approvals?.create(

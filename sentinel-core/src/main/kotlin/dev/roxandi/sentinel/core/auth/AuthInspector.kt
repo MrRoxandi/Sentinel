@@ -5,6 +5,7 @@ package dev.roxandi.sentinel.core.auth
 
 import dev.roxandi.sentinel.core.config.AuthenticationConfig
 import dev.roxandi.sentinel.core.config.SentinelConfig
+import dev.roxandi.sentinel.core.DeploymentMode
 import dev.roxandi.sentinel.core.log.Log
 import dev.roxandi.sentinel.core.model.CheckVerdict
 import dev.roxandi.sentinel.core.model.ConnectionInfo
@@ -57,8 +58,7 @@ class AuthInspector(
     private val discordAccess: DiscordAccess? = null,
     private val channelQualified: (dev.roxandi.sentinel.api.ChannelId, SentinelConfig) -> Boolean = { _, _ -> true },
     private val geo: GeoProvider? = null,
-    /** False while no channel is loaded: nobody could link, so nobody is held (observation mode). */
-    private val linkingAvailable: () -> Boolean = { true },
+    private val mode: (SentinelConfig) -> DeploymentMode = { DeploymentMode.READY },
     /** Emergency access granted from the console, see `sentinel bypass`. */
     private val bypassed: (PlayerId) -> Boolean = { false },
 ) {
@@ -112,7 +112,11 @@ class AuthInspector(
                 Requirement.UNKNOWN -> return CheckVerdict.AccessDenied("auth.unavailable")
                 Requirement.NOT_REQUIRED -> if (authentication.staffOnly || playerLinks.isEmpty()) return CheckVerdict.NotRequired
                 Requirement.REQUIRED -> if (playerLinks.isEmpty()) {
-                    if (linkingAvailable()) return CheckVerdict.LinkRequired
+                    when (mode(cfg)) {
+                        DeploymentMode.READY -> return CheckVerdict.LinkRequired
+                        DeploymentMode.OBSERVATION -> Unit
+                        else -> return CheckVerdict.AccessDenied("auth.unavailable")
+                    }
                     Log.warn("Observation mode: ${conn.username} needs a second factor, but no channel is configured; let in")
                     return CheckVerdict.NotRequired
                 }

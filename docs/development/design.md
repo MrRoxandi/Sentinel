@@ -81,8 +81,11 @@ optional `Sentinel-TOTP-<version>.jar` addon. All target Java 21.
    together for both staff and four-eyes rules. An unavailable live check denies entry;
    it is neither a negative match nor a storage failure.
    If the player is not linked and 2FA is optional for them, the connection continues. If
-   2FA is required for them, the player is kicked with instructions, unless no channel is
-   loaded at all: in that observation mode the player continues and the log names them.
+   2FA is required for them, only fresh observation admits them. `Deployment` owns the
+   pre-login block, one-way setup marker and mode shared by the inspector, log and doctor.
+   Platforms install the block before loading configuration and release it after normal
+   gate installation or explicit maintenance. Registration alone does not make a channel
+   ready. See [startup and recovery](../getting-started/installation.md#startup-and-recovery).
 4. If a valid session covers this network, the connection continues without a challenge.
    When the session was last used from another exact address (a wider prefix, or
    `bind-to-network: false`), every linked channel with notifications gets a

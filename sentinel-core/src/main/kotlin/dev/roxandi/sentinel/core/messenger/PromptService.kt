@@ -14,6 +14,7 @@ import dev.roxandi.sentinel.api.LoginPrompt
 import dev.roxandi.sentinel.api.PromptOutcome
 import dev.roxandi.sentinel.api.channel.AuthChannel
 import dev.roxandi.sentinel.api.channel.Capability
+import dev.roxandi.sentinel.api.channel.ChannelStatus
 import dev.roxandi.sentinel.core.config.SentinelConfig
 import dev.roxandi.sentinel.core.model.Challenge
 import dev.roxandi.sentinel.core.net.Networks
@@ -34,8 +35,28 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** The channels that are currently loaded, by id. */
 class ChannelRegistry {
     private val channels = ConcurrentHashMap<ChannelId, AuthChannel>()
+    private val startup = ConcurrentHashMap<ChannelId, ChannelStatus>()
 
-    fun register(channel: AuthChannel): Boolean = channels.putIfAbsent(channel.id, channel) == null
+    @Synchronized
+    fun register(channel: AuthChannel, starting: Boolean = false): Boolean {
+        if (channel.id in channels.keys) return false
+        if (starting) startup[channel.id] = ChannelStatus.CONNECTING
+        channels[channel.id] = channel
+        return true
+    }
+
+    fun starting(id: ChannelId) {
+        startup[id] = ChannelStatus.CONNECTING
+    }
+
+    fun started(id: ChannelId, success: Boolean) {
+        if (success) startup.remove(id) else startup[id] = ChannelStatus.DOWN
+    }
+
+    fun status(channel: AuthChannel): ChannelStatus = startup[channel.id]
+        ?: runCatching { channel.status() }.getOrDefault(ChannelStatus.DOWN)
+
+    fun ready(id: ChannelId): AuthChannel? = get(id)?.takeIf { status(it) == ChannelStatus.READY }
 
     fun get(id: ChannelId): AuthChannel? = channels[id]
 
@@ -43,6 +64,7 @@ class ChannelRegistry {
 
     fun remove(id: ChannelId) {
         channels.remove(id)
+        startup.remove(id)
     }
 }
 
@@ -107,7 +129,7 @@ class PromptService(
         )
 
         val results = linked.map { link ->
-            val channel = channels.get(link.channel)
+            val channel = channels.ready(link.channel)
             if (channel == null) {
                 null
             } else {
@@ -168,7 +190,7 @@ class PromptService(
 
     suspend fun acceptsCode(player: dev.roxandi.sentinel.core.model.PlayerId): Boolean =
         links.forPlayer(player).any {
-            channels.get(it.channel)?.capabilities?.contains(Capability.CODE_VERIFICATION) == true
+            channels.ready(it.channel)?.capabilities?.contains(Capability.CODE_VERIFICATION) == true
         }
 
     suspend fun close(challengeId: ChallengeId, outcome: PromptOutcome) {

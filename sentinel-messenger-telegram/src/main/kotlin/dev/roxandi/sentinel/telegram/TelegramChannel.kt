@@ -76,8 +76,8 @@ class TelegramChannel(
             api.getMe()
             api.deleteWebhook()
             api.setMyCommands(commands())
-            poller = ctx.scope.launch { poll(ctx) }
             _status.value = ChannelStatus.READY
+            poller = ctx.scope.launch { poll(ctx) }
         } catch (e: Exception) {
             _status.value = ChannelStatus.DOWN
             logger.error("Telegram channel failed to start", e)
@@ -132,6 +132,7 @@ class TelegramChannel(
         while (ctx.scope.isActive) {
             try {
                 val updates = api.getUpdates(offset, timeoutSeconds = 50)
+                _status.value = ChannelStatus.READY
                 if (updates.isNotEmpty()) {
                     updates.forEach { update ->
                         offset = update.updateId + 1
@@ -142,8 +143,10 @@ class TelegramChannel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: TelegramRateLimited) {
+                _status.value = ChannelStatus.DEGRADED
                 delay(e.retryAfterSeconds * 1_000L)
             } catch (e: Exception) {
+                _status.value = ChannelStatus.DOWN
                 logger.warn("Telegram polling failed: {}", e.message)
                 delay(backoff)
                 backoff = (backoff * 2).coerceAtMost(60_000L)
