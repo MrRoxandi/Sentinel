@@ -21,6 +21,7 @@ import io.papermc.paper.registry.data.dialog.type.DialogType
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import net.kyori.adventure.key.Key
@@ -37,7 +38,6 @@ import org.bukkit.event.Listener
  */
 class PaperDialogGate(
     private val plugin: SentinelPaperPlugin,
-    private val world: PaperGateListener,
 ) : Listener {
 
     @EventHandler
@@ -59,23 +59,30 @@ class PaperDialogGate(
             address = connection.clientAddress.address,
             clientLocale = locale,
         )
-        val waiting = PaperPlatform.Waiting { show(connection, it, locale) }
-        plugin.platform.waiting[uuid] = waiting
-        world.connections[uuid] = conn
-        try {
-            plugin.scope.launch {
-                runCatching { plugin.core.gate(conn, config) }
-                    .onFailure { waiting.outcome.complete(plugin.messages.render(locale, "auth.unavailable")) }
-            }
-            val refusal = runCatching {
-                waiting.outcome.get(config.authentication.challengeTimeout.plus(GRACE).toMillis(), TimeUnit.MILLISECONDS)
-            }.getOrElse { plugin.messages.render(locale, "auth.timeout") }
-            if (refusal != null) {
-                forget(uuid)
-                connection.disconnect(refusal)
-            }
-        } finally {
+        // Compare the channel's remote address object, not equal IPs or even equal ports.
+        val waiting = PaperPlatform.Waiting(conn, connection.address) { show(connection, it, locale) }
+        val previous = plugin.platform.waiting.put(uuid, waiting)
+        previous?.outcome?.complete(plugin.messages.render(locale, "auth.unavailable"))
+        if (!plugin.isEnabled) waiting.outcome.complete(plugin.messages.render(locale, "auth.unavailable"))
+        plugin.scope.launch {
+            if (plugin.platform.waiting[uuid] !== waiting || waiting.outcome.isDone) return@launch
+            runCatching { plugin.core.gate(conn, config) }
+                .onFailure { waiting.outcome.complete(plugin.messages.render(locale, "auth.unavailable")) }
+        }
+        val refusal = runCatching {
+            waiting.outcome.get(config.authentication.challengeTimeout.plus(GRACE).toMillis(), TimeUnit.MILLISECONDS)
+        }.getOrElse { plugin.messages.render(locale, "auth.timeout") }
+        if (refusal != null) {
             plugin.platform.waiting.remove(uuid, waiting)
+            plugin.scope.launch { plugin.core.onDisconnect(conn) }
+            connection.disconnect(refusal)
+        } else {
+            // PlayerConnectionCloseEvent has no connection identity. Bound abandoned handoffs
+            // without letting a late close cancel another login for the same UUID.
+            plugin.scope.launch {
+                delay(GRACE.toMillis())
+                if (plugin.platform.waiting.remove(uuid, waiting)) plugin.core.onDisconnect(conn)
+            }
         }
     }
 
@@ -84,14 +91,18 @@ class PaperDialogGate(
         val connection = event.commonConnection as? PlayerConfigurationConnection ?: return
         val uuid = connection.profile.id ?: return
         val waiting = plugin.platform.waiting[uuid] ?: return
+        if (waiting.socket !== connection.address || waiting.outcome.isDone) return
         val player = PlayerId(uuid)
         when (event.identifier) {
-            RESEND -> plugin.scope.launch { plugin.core.resend(player) }
+            RESEND -> plugin.scope.launch {
+                if (plugin.platform.waiting[uuid] === waiting) plugin.core.resend(player)
+            }
             CANCEL -> waiting.outcome.complete(plugin.messages.render(null, "auth.denied"))
             SUBMIT -> {
                 val code = event.dialogResponseView?.getText(CODE)?.trim().orEmpty()
                 if (code.isEmpty()) return
                 plugin.scope.launch {
+                    if (plugin.platform.waiting[uuid] !== waiting) return@launch
                     // A wrong code leaves the dialog open; the title says why.
                     when (plugin.core.submitCode(player, code)) {
                         CodeResult.INVALID -> notice(connection, "waiting.code-invalid")
@@ -103,24 +114,14 @@ class PaperDialogGate(
         }
     }
 
-    /** The connection dropped while waiting, before there was a player to quit. */
-    @EventHandler
-    fun onClose(event: com.destroystokyo.paper.event.player.PlayerConnectionCloseEvent) {
-        plugin.platform.waiting[event.playerUniqueId]?.outcome?.complete(Component.empty())
-        if (plugin.server.getPlayer(event.playerUniqueId) == null) forget(event.playerUniqueId)
-    }
-
-    private fun forget(uuid: UUID) {
-        val conn = world.connections.remove(uuid) ?: return
-        plugin.scope.launch { plugin.core.onDisconnect(conn) }
-    }
-
     private fun show(connection: PlayerConfigurationConnection, challenge: Challenge, locale: String) {
         val seconds = Duration.between(challenge.createdAt, challenge.expiresAt).seconds
         plugin.scope.launch {
             val player = challenge.connection.playerId
             val channels = plugin.links.forPlayer(player).joinToString(", ") { plugin.channelName(it.channel) }
             val code = plugin.core.acceptsCode(player)
+            val waiting = plugin.platform.waiting[player.value] ?: return@launch
+            if (waiting.conn.connectionId != challenge.connection.connectionId || waiting.outcome.isDone) return@launch
             connection.audience.showDialog(
                 dialog(
                     locale,

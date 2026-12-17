@@ -192,8 +192,8 @@ class SentinelVelocityPlugin @Inject constructor(
         val platform = VelocityPlatform(proxy, cfg.authentication.waitingServer, messages, logger, virtualLimbo)
         val luckPerms = LuckPermsBridge(proxy, logger)
         val placeholders = MiniPlaceholdersBridge(proxy)
-        val requirement = TwoFactorRequirement { player, policy ->
-            val online = proxy.getPlayer(player.value).orElse(null) ?: return@TwoFactorRequirement StaffCheck(Requirement.UNKNOWN)
+        val requirement = TwoFactorRequirement { conn, policy ->
+            val online = proxy.getPlayer(conn.playerId.value).orElse(null) ?: return@TwoFactorRequirement StaffCheck(Requirement.UNKNOWN)
             policy.checkStaff(online::hasPermission)
         }
         messengers = MessengersConfigLoader(dataDir).load()

@@ -172,9 +172,7 @@ in the connection configuration phase, before entering the world: a dialog names
 card went to, offers "send again" and "disconnect", and has a code field when a code channel is
 linked. Nothing about the world is loaded or changed while they wait.
 
-The dialog needs Minecraft 1.21.7 or newer. The player instead joins and is held in the sky
-(adventure mode, flight, blindness; movement, chat and other commands blocked, then the location,
-game mode and flight state are restored) when:
+The dialog needs Minecraft 1.21.7 or newer. The player instead joins and waits in place when:
 
 - the server is older than 1.21.7;
 - a primary login plugin such as AuthMe is registered, because it authenticates in the world;
@@ -182,12 +180,25 @@ game mode and flight state are restored) when:
   the dialog has no live permissions and defers the decision until join;
 - the player has no qualifying link, so that `required-for` is evaluated with their permissions.
 
-The same jar runs on Folia (`folia-supported: true`) with one code path. Sentinel's own work
-(database, messengers, the state machine) runs in a coroutine scope on `Dispatchers.Default`, off
-any server thread. Everything that touches a player in the world (the sky hold and its release,
-kicks, chat messages) goes through that player's `EntityScheduler`, so it runs on the main thread
-on Paper and on the player's region thread on Folia; teleports use `teleportAsync`. The
-configuration-phase dialog is sent straight to the connection, which has no entity yet.
+The in-world gate blocks movement, interaction, inventory changes, damage, chat and commands
+other than `/2fa` and `/link`. It starts at join, or after primary authentication. Sentinel
+never teleports the player or writes game mode, flight, invulnerability or potion effects.
+Existing blindness ticks normally. A pending, failed or cancelled external teleport has its
+normal server result; approval never moves the player back. The world remains visible.
+
+Each gate belongs to a connection ID and the exact joining player entity. Approval opens it
+even if the hold notification arrives later. Denial and timeout kick the player; a cancelled
+kick leaves the gate closed. Quit and disable discard the gate with no player state to restore.
+The configuration dialog hands approval to the same channel only, once. A missing or expired
+handoff falls back to the world gate. A UUID-only close event cannot identify that channel,
+so abandoned dialogs expire at the challenge timeout plus grace, approved handoffs after 10 s.
+
+The Paper jar declares `folia-supported: true`. Database, messenger and state machine work
+runs off the server thread. World gate effects recheck ownership on the player's
+`EntityScheduler` (main thread on Paper, owning region on Folia). The configuration dialog
+uses the connection directly. Live Folia verification still requires a region transition:
+repeat approval, denial, timeout, immediate reconnect and disable while an external teleport
+is pending, then with it cancelled. Check both players' gate state and the properties above.
 
 The Paper jar is self-contained (Kotlin, coroutines, Exposed and drivers are shaded) and reads the
 same `config.yml`, `messengers.yml`, `roles.yml` and `lang/` files.

@@ -18,6 +18,9 @@ dependencies {
     implementation(project(":sentinel-messenger-vk"))
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.bstats.bukkit)
+
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }
 
 // On a case-insensitive file system the thin jar would otherwise overwrite the shaded one.

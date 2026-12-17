@@ -34,7 +34,7 @@ fun AuthenticationConfig.checkStaff(hasPermission: (String) -> Boolean): StaffCh
 fun AuthenticationConfig.canUseDialog(): Boolean = enabled && !staffOnly && !fourEyes.enabled
 
 fun interface TwoFactorRequirement {
-    suspend fun check(player: PlayerId, policy: AuthenticationConfig): StaffCheck
+    suspend fun check(conn: ConnectionInfo, policy: AuthenticationConfig): StaffCheck
 }
 
 /** Platform answer to "is this Discord account a member with the role" (whitelist rules). */
@@ -101,7 +101,7 @@ class AuthInspector(
         var secondApproval = false
         if (playerLinks.isEmpty() || !authentication.canUseDialog()) {
             val staff = try {
-                requirements.check(conn.playerId, authentication)
+                requirements.check(conn, authentication)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
