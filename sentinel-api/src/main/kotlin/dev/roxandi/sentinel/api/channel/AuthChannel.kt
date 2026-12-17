@@ -188,6 +188,14 @@ interface ChannelContext {
     suspend fun reportUnrecognizedLogin(player: java.util.UUID, from: ChannelAccount): Boolean = false
 }
 
+/** Only Temporary guarantees the provider did not accept the request and a retry is safe. */
+sealed interface DeliveryResult {
+    data class Accepted(val ref: DeliveryRef) : DeliveryResult
+    data class Temporary(val retryAfterMillis: Long = 0) : DeliveryResult
+    data object Permanent : DeliveryResult
+    data object Unknown : DeliveryResult
+}
+
 /**
  * Any way to confirm a login. Built-in messengers implement the same contract as addons
  * and have no extra privileges.
@@ -202,6 +210,18 @@ interface AuthChannel {
     fun status(): ChannelStatus
 
     suspend fun deliver(to: ChannelAccount, prompt: LoginPrompt): DeliveryRef? = null
+    suspend fun deliverCard(to: ChannelAccount, prompt: LoginPrompt): DeliveryResult = try {
+        deliver(to, prompt)?.let { DeliveryResult.Accepted(it) } ?: DeliveryResult.Permanent
+    } catch (e: java.net.ConnectException) {
+        DeliveryResult.Temporary()
+    } catch (e: java.io.IOException) {
+        DeliveryResult.Unknown
+    }
+
+    /** Return false when the card needs replacing. Throw if the edit was ambiguous. */
+    suspend fun refresh(ref: DeliveryRef, prompt: LoginPrompt): Boolean = false
+
+    /** Return only once the card is no longer actionable; throw to request later cleanup. */
     suspend fun conclude(ref: DeliveryRef, prompt: LoginPrompt, outcome: PromptOutcome) {}
     suspend fun verifyCode(account: ChannelAccount, code: String): Boolean = false
     suspend fun notify(to: ChannelAccount, message: ChannelMessage) {}

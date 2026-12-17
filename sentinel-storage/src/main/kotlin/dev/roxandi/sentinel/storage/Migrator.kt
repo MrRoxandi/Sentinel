@@ -6,6 +6,7 @@ package dev.roxandi.sentinel.storage
 import dev.roxandi.sentinel.core.config.StorageType
 import java.time.Clock
 import kotlinx.coroutines.runBlocking
+import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -80,7 +81,7 @@ class Migrator(
     )
 
     private companion object {
-        const val LATEST = 7
+        const val LATEST = 8
         const val LOCK_ID = 7331L
         const val LOCK_TIMEOUT_SECONDS = 30
 
@@ -105,6 +106,21 @@ class Migrator(
             },
             Migration(7, "session last address") {
                 SchemaUtils.createMissingTablesAndColumns(Sessions)
+            },
+            Migration(8, "one pending row per messenger delivery") {
+                SchemaUtils.create(PromptDeliveries)
+                Prompts.selectAll().where { Prompts.closed eq false }.toList().forEach { row ->
+                    val ref = row[Prompts.messageRef] ?: return@forEach
+                    PromptDeliveries.insert {
+                        it[id] = java.util.UUID.randomUUID()
+                        it[challengeId] = row[Prompts.challengeId]
+                        it[channel] = row[Prompts.channel]
+                        it[externalId] = row[Prompts.externalId]
+                        it[messageRef] = ref
+                        it[expiresAt] = row[Prompts.expiresAt]
+                        it[owner] = ""
+                    }
+                }
             },
         )
     }

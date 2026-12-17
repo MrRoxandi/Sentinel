@@ -4,6 +4,7 @@
 package dev.roxandi.sentinel.storage
 
 import dev.roxandi.sentinel.api.ChallengeId
+import dev.roxandi.sentinel.api.PromptOutcome
 import dev.roxandi.sentinel.core.model.PlayerId
 import dev.roxandi.sentinel.core.port.AuditPort
 import dev.roxandi.sentinel.core.port.AuditRecord
@@ -70,40 +71,46 @@ class BanRepository(private val db: SentinelDatabase) : BansPort {
 class PromptRepository(private val db: SentinelDatabase) : PromptsPort {
 
     override suspend fun record(prompt: PromptRecord) = db.tx {
-        Prompts.deleteWhere {
-            (Prompts.challengeId eq prompt.challengeId.value) and (Prompts.channel eq prompt.channel.value)
-        }
-        Prompts.insert {
+        PromptDeliveries.insert {
+            it[id] = prompt.id
             it[challengeId] = prompt.challengeId.value
             it[channel] = prompt.channel.value
             it[externalId] = prompt.externalId
             it[messageRef] = prompt.messageRef
             it[expiresAt] = prompt.expiresAt.toEpochMilli()
-            it[closed] = prompt.closed
+            it[owner] = prompt.owner
+            it[outcome] = prompt.outcome?.name
         }
         Unit
     }
 
-    override suspend fun pending(now: Instant): List<PromptRecord> = db.tx {
-        // Expired cards must be closed too: after a restart they still show buttons.
-        Prompts.selectAll()
-            .where { Prompts.closed eq false }
-            .map { it.toPrompt() }
+    override suspend fun pending(owner: String, now: Instant): List<PromptRecord> = db.tx {
+        PromptDeliveries.selectAll().where {
+            (PromptDeliveries.owner eq owner) or (PromptDeliveries.expiresAt lessEq now.toEpochMilli()) or
+                PromptDeliveries.outcome.isNotNull()
+        }.map { it.toPrompt() }
     }
 
-    override suspend fun close(challengeId: ChallengeId, closedAt: Instant): Int = db.tx {
-        Prompts.update({ Prompts.challengeId eq challengeId.value }) {
-            it[closed] = true
-        }
+    override suspend fun settle(id: UUID, outcome: PromptOutcome) = db.tx {
+        PromptDeliveries.update({ (PromptDeliveries.id eq id) and PromptDeliveries.outcome.isNull() }) {
+            it[PromptDeliveries.outcome] = outcome.name
+        } > 0
+    }
+
+    override suspend fun close(id: UUID) = db.tx {
+        PromptDeliveries.deleteWhere { PromptDeliveries.id eq id }
+        Unit
     }
 
     private fun ResultRow.toPrompt() = PromptRecord(
-        challengeId = ChallengeId(this[Prompts.challengeId]),
-        channel = dev.roxandi.sentinel.api.ChannelId(this[Prompts.channel]),
-        externalId = this[Prompts.externalId],
-        messageRef = this[Prompts.messageRef],
-        expiresAt = Instant.ofEpochMilli(this[Prompts.expiresAt]),
-        closed = this[Prompts.closed],
+        id = this[PromptDeliveries.id],
+        challengeId = ChallengeId(this[PromptDeliveries.challengeId]),
+        channel = dev.roxandi.sentinel.api.ChannelId(this[PromptDeliveries.channel]),
+        externalId = this[PromptDeliveries.externalId],
+        messageRef = this[PromptDeliveries.messageRef],
+        expiresAt = Instant.ofEpochMilli(this[PromptDeliveries.expiresAt]),
+        owner = this[PromptDeliveries.owner],
+        outcome = this[PromptDeliveries.outcome]?.let(PromptOutcome::valueOf),
     )
 }
 

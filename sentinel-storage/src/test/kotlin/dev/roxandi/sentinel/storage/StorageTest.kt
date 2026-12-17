@@ -155,12 +155,17 @@ class StorageTest {
             assertTrue(bans.active(clock.instant()).isEmpty())
 
             val challenge = ChallengeId.random()
-            prompts.record(
-                PromptRecord(challenge, ChannelId.DISCORD, "42", "1:2", clock.instant().plusSeconds(60), false),
-            )
-            assertEquals(1, prompts.pending(clock.instant()).size)
-            prompts.close(challenge, clock.instant())
-            assertTrue(prompts.pending(clock.instant()).isEmpty())
+            val first = PromptRecord(challenge, ChannelId.DISCORD, "42", "1:2", clock.instant().plusSeconds(60), "a")
+            val next = first.copy(id = UUID.randomUUID(), messageRef = "1:3")
+            prompts.record(first)
+            prompts.record(next)
+            assertEquals(setOf(first, next), prompts.pending("a", clock.instant()).toSet())
+            assertTrue(prompts.pending("b", clock.instant()).isEmpty())
+            assertTrue(prompts.settle(first.id, dev.roxandi.sentinel.api.PromptOutcome.DENIED))
+            assertFalse(prompts.settle(first.id, dev.roxandi.sentinel.api.PromptOutcome.CANCELLED))
+            assertEquals(first.id, prompts.pending("b", clock.instant()).single().id)
+            prompts.close(first.id)
+            assertEquals(next, prompts.pending("b", next.expiresAt).single())
 
             val channelAccount = ChannelAccount(ChannelId.TOTP, player.value.toString())
             channelData.put(channelAccount, "secret", "s3cret")
@@ -193,7 +198,7 @@ class StorageTest {
         try {
             nodes.map { async(kotlinx.coroutines.Dispatchers.IO) { Migrator(it).migrateSuspend() } }.awaitAll()
             Migrator(nodes.first()).migrateSuspend()
-            assertEquals(7L, nodes.first().tx { SchemaVersion.selectAll().count() })
+            assertEquals(8L, nodes.first().tx { SchemaVersion.selectAll().count() })
         } finally {
             nodes.forEach { it.close() }
         }
@@ -253,7 +258,7 @@ class StorageTest {
         database(StorageType.SQLITE).use { db ->
             Migrator(db).migrateSuspend()
             Migrator(db).migrateSuspend()
-            assertEquals(7L, db.tx { SchemaVersion.selectAll().count() })
+            assertEquals(8L, db.tx { SchemaVersion.selectAll().count() })
         }
     }
 
@@ -264,7 +269,7 @@ class StorageTest {
             // Roll back to a version 6 database: no last_address column yet.
             db.tx {
                 exec("ALTER TABLE sentinel_sessions DROP COLUMN last_address")
-                SchemaVersion.deleteWhere { version eq 7 }
+                SchemaVersion.deleteWhere { version greaterEq 7 }
             }
             Migrator(db).migrateSuspend()
 
@@ -281,6 +286,32 @@ class StorageTest {
             assertEquals("203.0.113.8", sessions.findValid(player, network, clock.instant())?.lastAddress)
             sessions.touch(granted.id, clock.instant())
             assertEquals("203.0.113.8", sessions.findValid(player, network, clock.instant())?.lastAddress)
+        }
+    }
+
+    @Test
+    fun `migration 8 recovers only pending legacy refs after expiry`() = runBlocking {
+        database(StorageType.SQLITE).use { db ->
+            Migrator(db).migrateSuspend()
+            val expires = clock.instant().plusSeconds(60)
+            db.tx {
+                SchemaVersion.deleteWhere { version eq 8 }
+                exec("DROP TABLE sentinel_prompt_deliveries")
+                for (done in listOf(false, true)) {
+                    Prompts.insert {
+                        it[challengeId] = UUID.randomUUID()
+                        it[channel] = ChannelId.DISCORD.value
+                        it[externalId] = "42"
+                        it[messageRef] = if (done) "closed" else "open"
+                        it[expiresAt] = expires.toEpochMilli()
+                        it[closed] = done
+                    }
+                }
+            }
+            Migrator(db).migrateSuspend()
+            val journal = PromptRepository(db)
+            assertTrue(journal.pending("a", clock.instant()).isEmpty())
+            assertEquals("open", journal.pending("a", expires).single().messageRef)
         }
     }
 

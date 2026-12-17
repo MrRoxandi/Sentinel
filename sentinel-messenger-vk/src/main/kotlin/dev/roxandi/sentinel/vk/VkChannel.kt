@@ -12,6 +12,7 @@ import dev.roxandi.sentinel.api.LoginNotice
 import dev.roxandi.sentinel.api.LoginPrompt
 import dev.roxandi.sentinel.api.PromptOutcome
 import dev.roxandi.sentinel.api.channel.AuthChannel
+import dev.roxandi.sentinel.api.channel.DeliveryResult
 import dev.roxandi.sentinel.api.channel.Capability
 import dev.roxandi.sentinel.api.channel.ChannelContext
 import dev.roxandi.sentinel.api.channel.ChannelMessage
@@ -93,11 +94,26 @@ class VkChannel(
         return DeliveryRef("$peerId:$messageId")
     }
 
-    override suspend fun conclude(ref: DeliveryRef, prompt: LoginPrompt, outcome: PromptOutcome) {
+    override suspend fun deliverCard(to: ChannelAccount, prompt: LoginPrompt): DeliveryResult = try {
+        super.deliverCard(to, prompt)
+    } catch (e: VkRateLimited) {
+        DeliveryResult.Temporary(e.retryAfterSeconds * 1_000L)
+    } catch (e: VkException) {
+        DeliveryResult.Permanent
+    }
+
+    override suspend fun refresh(ref: DeliveryRef, prompt: LoginPrompt): Boolean {
+        edit(ref, prompt, null)
+        return true
+    }
+
+    override suspend fun conclude(ref: DeliveryRef, prompt: LoginPrompt, outcome: PromptOutcome) = edit(ref, prompt, outcome)
+
+    private suspend fun edit(ref: DeliveryRef, prompt: LoginPrompt, outcome: PromptOutcome?) {
         val parts = ref.value.split(':')
-        val peer = parts.getOrNull(0)?.toLongOrNull() ?: return
-        val message = parts.getOrNull(1)?.toLongOrNull() ?: return
-        api.editMessage(peer, message, render(prompt, outcome), VkApi.emptyKeyboard())
+        require(parts.size == 2)
+        val keys = if (outcome == null) keyboard(prompt) else VkApi.emptyKeyboard()
+        api.editMessage(parts[0].toLong(), parts[1].toLong(), render(prompt, outcome), keys)
     }
 
     override suspend fun deliverNotice(to: ChannelAccount, notice: LoginNotice) {

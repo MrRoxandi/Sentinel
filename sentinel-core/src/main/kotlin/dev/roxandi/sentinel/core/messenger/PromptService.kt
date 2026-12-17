@@ -14,21 +14,31 @@ import dev.roxandi.sentinel.api.LoginPrompt
 import dev.roxandi.sentinel.api.PromptOutcome
 import dev.roxandi.sentinel.api.channel.AuthChannel
 import dev.roxandi.sentinel.api.channel.Capability
+import dev.roxandi.sentinel.api.channel.DeliveryResult
+import dev.roxandi.sentinel.core.ResendResult
 import dev.roxandi.sentinel.core.config.SentinelConfig
 import dev.roxandi.sentinel.core.model.Challenge
+import dev.roxandi.sentinel.core.model.PlayerId
 import dev.roxandi.sentinel.core.net.Networks
 import dev.roxandi.sentinel.core.port.LinksPort
 import dev.roxandi.sentinel.core.port.PromptRecord
 import dev.roxandi.sentinel.core.port.PromptsPort
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.async
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** The channels that are currently loaded, by id. */
@@ -46,13 +56,14 @@ class ChannelRegistry {
     }
 }
 
-/** One delivered card, kept so a later decision can close it. */
-data class Delivery(
-    val channel: ChannelId,
-    val account: ChannelAccount,
-    val ref: DeliveryRef,
-    val prompt: LoginPrompt,
-)
+private data class Delivery(val row: PromptRecord, val prompt: LoginPrompt, val recorded: Boolean = true)
+
+private class Attempt(val player: PlayerId, val expiresAt: Instant) {
+    val sending = Mutex()
+    val cards = mutableMapOf<ChannelAccount, Delivery>()
+    val unconfirmed = ConcurrentHashMap.newKeySet<ChannelAccount>()
+    @Volatile var outcome: PromptOutcome? = null
+}
 
 /** What [PromptService.send] achieved: [failed] lists linked channels that got no card. */
 data class DeliveryReport(val reachable: Boolean, val failed: List<ChannelId> = emptyList())
@@ -69,15 +80,44 @@ class PromptService(
     private val journal: PromptsPort,
     private val config: () -> SentinelConfig,
     private val clock: Clock = Clock.systemUTC(),
-    private val localeOf: suspend (dev.roxandi.sentinel.core.model.PlayerId) -> String? = { null },
+    private val localeOf: suspend (PlayerId) -> String? = { null },
 ) {
-    private val delivered = ConcurrentHashMap<ChallengeId, List<Delivery>>()
-    private val owners = ConcurrentHashMap<ChallengeId, dev.roxandi.sentinel.core.model.PlayerId>()
+    private val owner = config().cluster.let { if (it.enabled) it.nodeId else UUID.randomUUID().toString() }
+    private val attempts = ConcurrentHashMap<ChallengeId, Attempt>()
+    private val lastResend = ConcurrentHashMap<PlayerId, Instant>()
+    private val busy = ConcurrentHashMap.newKeySet<UUID>()
 
-    fun ownerOf(challengeId: ChallengeId): dev.roxandi.sentinel.core.model.PlayerId? = owners[challengeId]
+    fun ownerOf(challengeId: ChallengeId): PlayerId? = attempts[challengeId]?.player
 
-    suspend fun send(challenge: Challenge): DeliveryReport = coroutineScope {
-        owners[challenge.id] = challenge.connection.playerId
+    suspend fun send(challenge: Challenge, stillActive: () -> Boolean = { true }): DeliveryReport {
+        val attempt = attempts.computeIfAbsent(challenge.id) { Attempt(challenge.connection.playerId, challenge.expiresAt) }
+        // The actor can already have run ClosePrompts before this effect starts.
+        if (!stillActive()) {
+            close(challenge.id, PromptOutcome.CANCELLED)
+            return DeliveryReport(false)
+        }
+        val report = send(challenge, attempt)
+        if (!report.reachable) close(challenge.id, PromptOutcome.CANCELLED)
+        return report
+    }
+
+    suspend fun resend(challenge: Challenge): ResendResult {
+        val attempt = attempts[challenge.id] ?: return ResendResult.NoChallenge
+        val cooldown = config().security.rateLimits.promptCooldown
+        val now = clock.instant()
+        var remaining: Duration? = null
+        lastResend.compute(attempt.player) { _, prior ->
+            if (prior != null && now < prior.plus(cooldown)) {
+                remaining = Duration.between(now, prior.plus(cooldown))
+                prior
+            } else now
+        }
+        remaining?.let { return ResendResult.Cooldown(it.seconds.coerceAtLeast(1)) }
+        return if (send(challenge, attempt).reachable) ResendResult.Sent else ResendResult.NoChallenge
+    }
+
+    private suspend fun send(challenge: Challenge, attempt: Attempt): DeliveryReport = attempt.sending.withLock {
+        if (attempt.outcome != null || clock.instant() >= challenge.expiresAt) return DeliveryReport(false)
         val cfg = config()
         val linked = links.forPlayer(challenge.connection.playerId).filter { it.notify }
         val accountLocale = localeOf(challenge.connection.playerId)
@@ -106,109 +146,148 @@ class PromptService(
             locale = Locale.forLanguageTag(locale),
         )
 
-        val results = linked.map { link ->
-            val channel = channels.get(link.channel)
-            if (channel == null) {
-                null
-            } else {
+        val targets = linked.map { ChannelAccount(it.channel, it.externalId) }.distinct()
+        val results = coroutineScope {
+            val previous = synchronized(attempt) { attempt.cards.keys.toList() }
+            (targets + previous).distinct().map { account ->
                 async {
-                    val account = ChannelAccount(link.channel, link.externalId)
-                    withTimeoutOrNull(DELIVERY_TIMEOUT_MS) { deliverWithRetry(channel, account, prompt) }
-                        ?.let { Delivery(link.channel, account, it, prompt) }
-                        .also { Log.debug("prompt") { "${prompt.player} ${link.channel} delivered=${it != null}" } }
+                    if (updateCard(attempt, account, prompt, account in targets)) account.channel else null
                 }
-            }
-        }.mapNotNull { it }.awaitAll().filterNotNull()
-        val failed = linked.map { it.channel }.distinct() - results.map { it.channel }.toSet()
-
-        results.forEach { delivery ->
-            journal.record(
-                PromptRecord(
-                    challengeId = challenge.id,
-                    channel = delivery.channel,
-                    externalId = delivery.account.id,
-                    messageRef = delivery.ref.value,
-                    expiresAt = challenge.expiresAt,
-                    closed = false,
-                ),
-            )
+            }.awaitAll().filterNotNull()
         }
+        val failed = linked.map { it.channel }.distinct() - results.toSet()
         // A code channel has no card to deliver: the player already holds what they need.
         val reachable = results.isNotEmpty() || acceptsCode(challenge.connection.playerId)
-        if (results.isNotEmpty()) delivered[challenge.id] = results
-        if (!reachable) {
-            owners.remove(challenge.id)
-            Log.warn("No channel could reach ${prompt.player}; failure-policy.messengers applies")
-        }
-        DeliveryReport(reachable, failed)
+        DeliveryReport(reachable && attempt.outcome == null, failed)
     }
 
-    /**
-     * A thrown error is usually a network problem or a blocked API, so it is retried with a
-     * growing pause; a null answer is the channel's own "cannot deliver" and is final.
-     */
-    private suspend fun deliverWithRetry(channel: AuthChannel, account: ChannelAccount, prompt: LoginPrompt): DeliveryRef? {
-        RETRY_PAUSES_MS.forEachIndexed { attempt, pause ->
-            delay(pause)
-            try {
-                return channel.deliver(account, prompt)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                val last = attempt == RETRY_PAUSES_MS.lastIndex
-                if (last) {
-                    Log.warn("Card for ${prompt.player} could not be sent through ${channel.id}: $e")
-                } else {
-                    Log.debug("prompt") { "${channel.id} attempt ${attempt + 1} failed: $e" }
+    // Take exclusive ownership during an edit; a concurrent close must not be undone by the edit.
+    private suspend fun updateCard(attempt: Attempt, account: ChannelAccount, prompt: LoginPrompt, linked: Boolean): Boolean {
+        var card = synchronized(attempt) { attempt.cards.remove(account) }
+        try {
+            if (attempt.outcome != null) return false
+            val channel = channels.get(account.channel)
+            val previous = card
+            if (previous != null) {
+                if (linked && channel != null) {
+                    val edited = withTimeoutOrNull(DELIVERY_TIMEOUT_MS) {
+                        channel.refresh(DeliveryRef(previous.row.messageRef), prompt)
+                    } ?: return false
+                    if (edited) {
+                        card = previous.copy(prompt = prompt)
+                        return true
+                    }
                 }
+                card = null
+                withContext(NonCancellable) { conclude(previous, PromptOutcome.CANCELLED) }
+            }
+            if (!linked || channel == null || account in attempt.unconfirmed) return false
+            withTimeoutOrNull(DELIVERY_TIMEOUT_MS) {
+                val ref = deliverWithRetry(channel, account, prompt, attempt) ?: return@withTimeoutOrNull
+                val row = PromptRecord(prompt.challengeId, account.channel, account.id, ref.value, prompt.expiresAt, owner)
+                withContext(NonCancellable) {
+                    busy.add(row.id)
+                    val recorded = runCatching { journal.record(row) }
+                        .warnOnFailure { "Could not journal card in ${account.channel}" }.isSuccess
+                    card = Delivery(row, prompt, recorded)
+                }
+            }
+            return card != null
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            Log.warn("Unconfirmed delivery through ${account.channel}: ${e.javaClass.simpleName}")
+            return false
+        } finally {
+            card?.let { delivery ->
+                val settled = synchronized(attempt) {
+                    if (attempt.outcome == null) attempt.cards[account] = delivery
+                    attempt.outcome
+                }
+                if (settled != null) withContext(NonCancellable) { conclude(delivery, settled) }
+            }
+        }
+    }
+
+    private suspend fun deliverWithRetry(
+        channel: AuthChannel, account: ChannelAccount, prompt: LoginPrompt, attempt: Attempt,
+    ): DeliveryRef? {
+        var retryAfter = 0L
+        for (pause in RETRY_PAUSES_MS) {
+            delay(maxOf(pause, retryAfter))
+            if (attempt.outcome != null || clock.instant() >= prompt.expiresAt) return null
+            // A timeout or lost response may still have created a card, even on a manual resend.
+            attempt.unconfirmed.add(account)
+            val result = channel.deliverCard(account, prompt)
+            if (result == DeliveryResult.Unknown) return null
+            attempt.unconfirmed.remove(account)
+            when (result) {
+                is DeliveryResult.Accepted -> return result.ref
+                is DeliveryResult.Temporary -> retryAfter = result.retryAfterMillis
+                else -> return null
             }
         }
         return null
     }
 
-    suspend fun acceptsCode(player: dev.roxandi.sentinel.core.model.PlayerId): Boolean =
+    suspend fun acceptsCode(player: PlayerId): Boolean =
         links.forPlayer(player).any {
             channels.get(it.channel)?.capabilities?.contains(Capability.CODE_VERIFICATION) == true
         }
 
     suspend fun close(challengeId: ChallengeId, outcome: PromptOutcome) {
-        owners.remove(challengeId)
-        val cards = delivered.remove(challengeId).orEmpty()
-        cards.forEach { card ->
-            val channel = channels.get(card.channel)
-            if (channel != null) {
-                runCatching { withTimeoutOrNull(CONCLUDE_TIMEOUT_MS) { channel.conclude(card.ref, card.prompt, outcome) } }
-                    .warnOnFailure { "Card in ${card.channel} could not be closed" }
-            }
+        val attempt = attempts.remove(challengeId) ?: return
+        val cards = synchronized(attempt) {
+            attempt.outcome = outcome
+            attempt.cards.values.toList().also { attempt.cards.clear() }
         }
-        journal.close(challengeId, clock.instant())
+        withContext(NonCancellable) { cards.map { async { conclude(it, outcome) } }.awaitAll() }
     }
 
-    /** After a restart the in-memory refs are gone; close every card the database still lists. */
+    private suspend fun conclude(card: Delivery, outcome: PromptOutcome) {
+        val row = card.row
+        try {
+            if (row.outcome == null && card.recorded) {
+                val claimed = runCatching { journal.settle(row.id, outcome) }
+                    .warnOnFailure { "Could not persist card outcome in ${row.channel}" }.getOrNull()
+                if (claimed == false) return // A different node already settled or removed it.
+            }
+            val channel = channels.get(row.channel) ?: return
+            withTimeoutOrNull(CONCLUDE_TIMEOUT_MS) {
+                channel.conclude(DeliveryRef(row.messageRef), card.prompt, outcome)
+            } ?: return
+            journal.close(row.id)
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            Log.warn("Could not close card in ${row.channel}: ${e.javaClass.simpleName}")
+        } finally {
+            busy.remove(row.id)
+        }
+    }
+
+    suspend fun shutdown() {
+        attempts.keys.toList().forEach { close(it, PromptOutcome.CANCELLED) }
+    }
+
     suspend fun closeStale(now: Instant = clock.instant()) {
-        journal.pending(now).groupBy { it.challengeId }.forEach { (challengeId, rows) ->
-            val outcome = PromptOutcome.CANCELLED
-            rows.forEach { row ->
-                channels.get(row.channel)?.let { channel ->
-                    val ref = row.messageRef?.let { DeliveryRef(it) } ?: DeliveryRef("")
-                    val prompt = LoginPrompt(
-                        challengeId = challengeId,
-                        player = "",
-                        maskedAddress = "",
-                        expiresAt = row.expiresAt,
-                        actions = emptyList(),
-                        locale = Locale.forLanguageTag(config().localization.defaultLocale),
-                    )
-                    runCatching {
-                        withTimeoutOrNull(CONCLUDE_TIMEOUT_MS) { channel.conclude(ref, prompt, outcome) }
-                    }
-                }
-            }
-            journal.close(challengeId, now)
+        val cooldown = config().security.rateLimits.promptCooldown
+        lastResend.entries.removeIf { it.value.plus(cooldown) <= now }
+        attempts.forEach { (id, attempt) ->
+            if (attempt.expiresAt <= now) close(id, PromptOutcome.EXPIRED)
+        }
+        journal.pending(owner, now).forEach { row ->
+            if (row.outcome == null && row.expiresAt > now && row.owner != owner) return@forEach
+            if (channels.get(row.channel) == null || !busy.add(row.id)) return@forEach
+            val prompt = LoginPrompt(
+                challengeId = row.challengeId,
+                player = "—",
+                maskedAddress = "—",
+                expiresAt = row.expiresAt,
+                actions = emptyList(),
+                locale = Locale.forLanguageTag(config().localization.defaultLocale),
+            )
+            conclude(Delivery(row, prompt), row.outcome ?: PromptOutcome.CANCELLED)
         }
     }
-
-
 
     private companion object {
         const val DELIVERY_TIMEOUT_MS = 10_000L
