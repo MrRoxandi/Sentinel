@@ -106,7 +106,7 @@ Sentinel — именно **второй** фактор. На offline-mode се�
   30 строк.
 - Плейсхолдеры PlaceholderAPI на Paper и события входа для других плагинов на обеих
   платформах.
-- `sentinel migrate` переносит базу из SQLite в MariaDB или PostgreSQL и обратно.
+- [Миграция при остановленном сервере](docs/administration/commands.md#moving-to-another-database) копирует и проверяет базу перед переключением.
 - Воспроизводимые jar-файлы и суммы SHA-256 в каждом релизе.
 
 ## Установка

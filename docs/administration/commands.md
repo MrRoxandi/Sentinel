@@ -68,17 +68,45 @@ Paste its output into bug reports.
 
 ### Moving to another database
 
-To move from SQLite to MariaDB or PostgreSQL when a server grows into a network (or back):
+Use the shaded Paper or Velocity jar from a shell with Java 21+. There is no live
+`sentinel migrate` command. The tool does not stop writers or switch the configuration.
 
-1. In `config.yml` keep `storage.type` as it is and fill in the target's `host`, `port`,
-   `database`, `username` and `password` (or `file` for SQLite and H2).
-2. Run in the **server console**: `sentinel migrate <sqlite|h2|mariadb|mysql|postgresql>`.
-   Sentinel creates the schema in the target and copies every account, link, session, ban,
-   audit entry and addon record. A target that already has Sentinel accounts is refused.
-3. Set `storage.type` to the new type and restart.
+1. **Stop every node and other writer** and keep them stopped until cutover. Back up
+   the database, configuration, `secret.key` and addon files. Verify a restore. Use an
+   isolated, current-schema restore as the source if possible. For an older schema,
+   first start this Sentinel build on the isolated restore to upgrade it, then stop it.
+2. Prepare two different directories, here `source` and `target`, each with its own
+   `config.yml`. Specify the storage type and location explicitly in both files,
+   even when they match the defaults. In the target set a different
+   `storage.type` and an unused `file` (SQLite/H2) or a dedicated empty database with
+   `host`, `port`, `database`, `username`, `password` (PostgreSQL/MariaDB/MySQL).
+   MariaDB/MySQL require InnoDB. File paths are relative to each directory; use an
+   absolute path to the intended final file if changing directories at cutover.
+   Supply required environment variables and allow space for the whole transaction.
+3. Replace `Sentinel.jar` with the plugin jar path. Check the printed direction and
+   per-table source counts before running the second command. Opening a local target
+   can create an empty file. Both commands refuse occupied Sentinel tables.
 
-The current database is only read, so a failed copy changes nothing. Run it while few players
-join: logins during the copy are not carried over.
+   ```sh
+   java -cp Sentinel.jar dev.roxandi.sentinel.storage.DatabaseCopy --check source target
+   java -cp Sentinel.jar dev.roxandi.sentinel.storage.DatabaseCopy --offline-copy source target
+   ```
+
+4. Require exit status zero, `--offline-copy=OK` and matching counts for every table.
+   The copy checks target counts before commit. It includes audit history, sessions,
+   links, addon data, pending approvals and cluster events/acks. Runtime leases and
+   source schema history are excluded. Keep the original secret and addon files.
+5. Apply the complete target `storage` settings to every node. Start one node with
+   traffic blocked, run `/sentinel doctor` and spot-check links and sessions. Then
+   start the other nodes and reopen traffic.
+
+**Retry and rollback:** A failed data write rolls back all pages; the initialized
+schema can remain. Fix the cause and repeat preflight and copy on the empty target.
+If schema setup failed partway, use a fresh destination. If commit status is unclear,
+inspect the target before retrying; never clear a populated database automatically.
+Before accepting writes, roll back by stopping all nodes and restoring the original
+configuration and source. After accepting writes, reconcile new changes before
+switching back or you could lose revocations and other security updates.
 
 ### Emergency access
 

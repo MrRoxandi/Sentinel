@@ -105,7 +105,7 @@ database for several proxies, an addon API.
   allowed.
 - `/sentinel doctor` checks the whole setup; presets keep `config.yml` at about 30 lines.
 - PlaceholderAPI placeholders on Paper, login events for other plugins on both platforms.
-- `sentinel migrate` copies the database from SQLite to MariaDB or PostgreSQL and back.
+- [Offline migration](docs/administration/commands.md#moving-to-another-database) copies and verifies the database before cutover.
 - Reproducible jars with SHA-256 sums in every release.
 
 ## Installation

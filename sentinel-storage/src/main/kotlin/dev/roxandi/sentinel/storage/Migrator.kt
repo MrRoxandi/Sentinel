@@ -21,6 +21,12 @@ class Migrator(
 ) {
     fun migrate() = runBlocking { migrateSuspend() }
 
+    internal suspend fun requireCurrent() = store.tx {
+        require(SchemaVersion.selectAll().maxOfOrNull { it[SchemaVersion.version] } == LATEST) {
+            "Expected schema version $LATEST"
+        }
+    }
+
     suspend fun migrateSuspend() {
         store.tx {
             advisoryLock()

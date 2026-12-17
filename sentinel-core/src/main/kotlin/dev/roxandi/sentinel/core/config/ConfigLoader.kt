@@ -45,9 +45,11 @@ class ConfigLoader(
         copyResource("lang/ru.yml", dataDir.resolve("lang/ru.yml"))
     }
 
-    fun load(): ConfigLoadResult {
+    fun load(): ConfigLoadResult = load(requireExplicitStorage = false)
+
+    fun load(requireExplicitStorage: Boolean): ConfigLoadResult {
         val file = dataDir.resolve("config.yml")
-        if (!Files.exists(file)) installDefaults()
+        if (!Files.exists(file) && !requireExplicitStorage) installDefaults()
         if (!Files.exists(file)) {
             return ConfigLoadResult(null, listOf(ConfigProblem("config.yml", "file is missing and could not be written")))
         }
@@ -63,6 +65,18 @@ class ConfigLoader(
         }
 
         val reader = Reader(root)
+        // Configurate can materialize defaults while reading, so check the original nodes first.
+        if (requireExplicitStorage) {
+            val keys = when (root.node("storage", "type").string?.lowercase()) {
+                "sqlite", "h2" -> listOf("type", "file")
+                else -> listOf("type", "host", "port", "database", "username")
+            }
+            for (key in keys) {
+                if (root.node("storage", key).string.isNullOrBlank()) {
+                    reader.problems += ConfigProblem("storage.$key", "required for offline copy")
+                }
+            }
+        }
         val config = reader.config()
         return ConfigLoadResult(config, reader.problems + config.validate())
     }
