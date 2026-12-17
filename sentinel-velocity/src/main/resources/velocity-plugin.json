@@ -1,7 +1,7 @@
 {
   "id": "sentinel",
   "name": "Sentinel",
-  "version": "2.1.0",
+  "version": "${sentinelVersion}",
   "description": "Two-factor authentication confirmed in Discord, Telegram or VK.",
   "url": "https://github.com/MrRoxandi/Sentinel",
   "authors": ["Roxandi"],

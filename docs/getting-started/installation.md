@@ -6,7 +6,7 @@
 - Velocity 3.4+ for a network, or Paper 1.21.x / 26.x for a single server.
 - At least one bot (Discord, Telegram or VK), or the TOTP addon.
 
-Which versions were tested by hand is listed in [supported versions](compatibility.md).
+Check the [compatibility matrix](compatibility.md) for build, startup and login coverage.
 
 ## Which jar
 

@@ -1,5 +1,5 @@
 name: Sentinel
-version: 2.1.0
+version: ${sentinelVersion}
 main: dev.roxandi.sentinel.paper.SentinelPaperPlugin
 api-version: "1.21"
 folia-supported: true

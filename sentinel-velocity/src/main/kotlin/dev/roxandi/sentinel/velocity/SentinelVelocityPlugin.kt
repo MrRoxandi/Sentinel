@@ -82,7 +82,7 @@ import org.slf4j.Logger
 @Plugin(
     id = "sentinel",
     name = "Sentinel",
-    version = "2.1.0",
+    version = dev.roxandi.sentinel.SENTINEL_VERSION,
     description = "Two-factor authentication confirmed in Discord, Telegram or VK.",
     authors = ["Roxandi"],
 )
