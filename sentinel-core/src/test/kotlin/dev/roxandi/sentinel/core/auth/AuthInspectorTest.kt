@@ -9,6 +9,7 @@ import dev.roxandi.sentinel.core.config.AuthenticationConfig
 import dev.roxandi.sentinel.core.policy.ChallengeWhen
 import dev.roxandi.sentinel.core.config.AccessConfig
 import dev.roxandi.sentinel.core.config.AccessRule
+import dev.roxandi.sentinel.core.config.ConfigLoader
 import dev.roxandi.sentinel.core.config.DiscordRoleRef
 import dev.roxandi.sentinel.core.config.SentinelConfig
 import dev.roxandi.sentinel.core.model.CheckVerdict
@@ -24,6 +25,7 @@ import dev.roxandi.sentinel.core.port.LinksPort
 import dev.roxandi.sentinel.core.port.SessionRecord
 import dev.roxandi.sentinel.core.port.SessionsPort
 import java.net.InetAddress
+import java.nio.file.Path
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -31,6 +33,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 class AuthInspectorTest {
 
@@ -94,6 +98,24 @@ class AuthInspectorTest {
         expiresAt = clock.instant().plus(Duration.ofDays(7)),
         lastAddress = lastAddress,
     )
+
+    @ParameterizedTest
+    @ValueSource(strings = ["paper", "velocity", "velocity-waiting", "postgresql"])
+    fun `recipe gates staff and handles voluntary links`(recipe: String) = runBlocking {
+        val file = requireNotNull(javaClass.getResource("/examples/2.2/$recipe/config.yml"))
+        config = requireNotNull(ConfigLoader(Path.of(file.toURI()).parent, { "fixture" }).load().config)
+        val inspector = inspector()
+        val login = conn(targetServer = if (recipe == "paper") null else "lobby")
+        assertEquals(CheckVerdict.NotRequired, inspector.inspect(login))
+        required = true
+        assertEquals(CheckVerdict.LinkRequired, inspector.inspect(login))
+        links.add(player, ChannelId.TELEGRAM)
+        assertTrue(inspector.inspect(login) is CheckVerdict.ChallengeNeeded)
+        required = false
+        val voluntary = inspector.inspect(login)
+        if (recipe == "paper") assertTrue(voluntary is CheckVerdict.ChallengeNeeded)
+        else assertEquals(CheckVerdict.NotRequired, voluntary)
+    }
 
     @Test
     fun `a session last used from another address asks for a notice`() = runBlocking {
