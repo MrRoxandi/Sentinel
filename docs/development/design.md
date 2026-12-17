@@ -461,18 +461,30 @@ localization:
 - **Paper**: one self-contained shadow jar with `plugin.yml`. AuthMe
   and PlaceholderAPI are soft dependencies.
 - bStats is relocated in both jars and switched off by `metrics.bstats: false`.
-- Archives are built without timestamps and in a fixed order, so a tag rebuilds
-  byte-identical jars; releases list their SHA-256 sums.
 - [DatabaseCopy](../administration/commands.md#moving-to-another-database) runs outside the server.
   It rejects occupied targets before schema setup, reads pages in a serializable source
   transaction and verifies counts inside one target data transaction. The target owns
   its schema history and acquires fresh cluster leases.
+- Archives use fixed timestamps and ordering. The tag `vX.Y.Z-rc.N` selects GitHub
+  prerelease and Modrinth beta; `vX.Y.Z` selects stable. Both require `sentinelVersion=X.Y.Z-SNAPSHOT`
+  in `gradle.properties`. The version without `v` overrides
+  `sentinelVersion` for archive names, manifests, descriptors and annotations. To rehearse
+  locally with Docker, Python 3.11+ and JDK 21, run `python scripts/release.py plan v2.2.0-rc.1`,
+  `./gradlew build --max-workers=1 --no-build-cache -PsentinelVersion=2.2.0-rc.1` and
+  `python scripts/release.py stage 2.2.0-rc.1`. Verify `build/release/SHA256SUMS.txt`
+  from that directory. Only the two platform jars, TOTP and the checksum file ship.
+- Modrinth uses `MODRINTH_PROJECT_ID` (repository variable) and `MODRINTH_TOKEN` (secret).
+  Set `SENTINEL_LOGIN_TESTS` to a JSON array of accepted [compatibility](../getting-started/compatibility.md)
+  rows, e.g. `{"platform":"Paper","sha":"<full commit SHA>","status":"login-tested","server":"<exact build>","jdk":"<exact build>","client":"1.21.11","evidence":"<run URL>"}`.
+  Use `Velocity` for the proxy and include LimboAPI and backend builds in its evidence.
+  Missing rows for the tagged commit skip that platform's upload. Record each client separately.
 
 ## Testing
 
 The reducer is pure, so the whole state machine is tested without a server, database or
 messenger. Storage is covered by integration tests on SQLite and H2, and on PostgreSQL and
 MariaDB in Testcontainers: the repository flow, concurrent migrations behind the advisory
-lock and `DatabaseCopy` from SQLite. Without Docker the container tests are skipped. CI runs
-`./gradlew build` on JDK 21 and 25. Every locale file must contain all keys of `en.yml`; a
+lock and `DatabaseCopy` from SQLite. Local builds can skip container tests without Docker.
+CI rehearses RC and stable packaging on JDK 21 and 25 respectively, requires both database
+runs and retains test reports on failure. Every locale file must contain all keys of `en.yml`; a
 test enforces it.

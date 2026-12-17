@@ -23,8 +23,7 @@ All notable changes to Sentinel are documented here. The format follows
 - The offline `DatabaseCopy` tool checks the target, copies data atomically and verifies row counts.
 - bStats server count, off with `metrics.bstats: false`.
 - Reproducible jars and SHA-256 sums in releases.
-- Folia support: the Paper jar loads on Folia and does player work through region-aware
-  schedulers.
+- Region-aware scheduling in the Paper jar for Folia; player verification is pending.
 - Security policy, threat model, supported versions, Russian README, issue templates.
 - Storage tests on real PostgreSQL and MariaDB servers (Testcontainers); CI builds on JDK 21
   and 25.

@@ -1,17 +1,22 @@
-# Supported versions
+# Sentinel 2.2 compatibility
 
-**Tested** means a release candidate was run by hand on that version: a player joined, got a
-card, approved it and reached the server. **Expected** means Sentinel is built for it and no
-known incompatibility exists, but nobody has confirmed it yet; please report what you see.
+- **Build-tested**: compiled against this API or built with this JDK. No server run implied.
+- **Startup-tested**: the packaged plugin enabled on the recorded server build.
+- **Login-tested**: a real player joined, approved a challenge and reached the intended server.
+- **Expected**: a target without a confirmed run.
+
+No 2.2 startup or login runs are recorded here yet. Record the commit SHA, exact server,
+JDK, client and integration builds, tested flows and evidence for each run. A result on
+Paper does not cover Folia or Purpur. Only login-tested rows qualify for Modrinth.
 
 ## Platforms
 
 | Platform | Versions | Status |
 | --- | --- | --- |
-| Velocity | 3.4.0 | Tested |
+| Velocity | 3.4.0 | Build-tested |
 | Velocity | 3.4.x newer builds, 4.x | Expected |
-| Paper (standalone) | 1.21.11 | Tested |
-| Paper | 1.21 - 1.21.10 | Expected; the login dialog needs 1.21.7+, older servers hold the player in the world |
+| Paper API | 1.21.8-R0.1-SNAPSHOT | Build-tested |
+| Paper (standalone) | 1.21 - 1.21.11 | Expected; the login dialog needs 1.21.7+, older servers hold the player in the world |
 | Paper | 26.1 - 26.3 | Expected; needs Java 25 |
 | Purpur and other Paper forks | as Paper | Expected |
 | Folia | as Paper | Expected |
@@ -22,14 +27,14 @@ known incompatibility exists, but nobody has confirmed it yet; please report wha
 
 | Java | Status |
 | --- | --- |
-| 21 | Tested |
-| 25 | Expected; required by Paper 26.x and LimboAPI 1.2.0 |
+| 21 | Build-tested; compiler toolchain |
+| 25 | Build-tested as the Gradle runtime; required by Paper 26.x and LimboAPI 1.2.0 |
 
 ## Integrations
 
 | Plugin | Platform | Versions | Status |
 | --- | --- | --- | --- |
-| [LimboAPI](https://github.com/Elytrium/LimboAPI) | Velocity | 1.1.x | Tested; 1.2.0 needs Java 25 and a recent Velocity, and shuts an older proxy down |
+| [LimboAPI](https://github.com/Elytrium/LimboAPI) | Velocity | 1.1.27 | Build-tested; 1.2.0 needs Java 25 and a recent Velocity, and shuts an older proxy down |
 | [LimboAuth](https://github.com/Elytrium/LimboAuth) | Velocity | 1.1.x | Expected, see [auth integrations](../features/auth-integrations.md) |
 | LuckPerms | Velocity | 5.4+ | Expected |
 | MiniPlaceholders | Velocity | 2.x | Expected |
@@ -41,8 +46,8 @@ known incompatibility exists, but nobody has confirmed it yet; please report wha
 
 | Database | Status |
 | --- | --- |
-| SQLite (default) | Tested, also by the automated tests |
-| H2 | Tested by the automated tests |
-| MariaDB 10.6+ | Tested by the automated tests (`mariadb:11.8`) |
+| SQLite (default) | Automated storage tests |
+| H2 | Automated storage tests |
+| MariaDB 10.6+ | Expected; automated storage tests on `mariadb:11.8` |
 | MySQL 8+ | Expected |
-| PostgreSQL 13+ | Tested by the automated tests (`postgres:18-alpine`) |
+| PostgreSQL 13+ | Expected; automated storage tests on `postgres:18-alpine` |

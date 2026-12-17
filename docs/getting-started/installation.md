@@ -9,6 +9,8 @@ Check the runtime in the same service environment that launches the server or pr
 java -version
 ```
 
+Check the [compatibility matrix](compatibility.md) for build, startup and login coverage.
+
 ## Paper
 
 1. Stop the standalone server. Copy the `Sentinel-Paper` jar from the
