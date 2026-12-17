@@ -6,6 +6,7 @@ package dev.roxandi.sentinel.core.auth
 import dev.roxandi.sentinel.api.ChannelAccount
 import dev.roxandi.sentinel.api.ChannelId
 import dev.roxandi.sentinel.api.Decision
+import dev.roxandi.sentinel.api.SentinelEvent
 import dev.roxandi.sentinel.core.model.AuthEvent
 import dev.roxandi.sentinel.core.model.AuthState
 import dev.roxandi.sentinel.core.model.CheckVerdict
@@ -70,14 +71,20 @@ class PlayerActorTest {
     }
 
     @Test
-    fun `an approval is granted and reaches verified`() = runTest {
+    fun `queued competing decisions publish only the winner after verification`() = runTest {
+        lateinit var actor: PlayerActor
+        var stateAtPublication: AuthState? = null
         val runner = RecordingRunner { effect ->
             when (effect) {
                 is Effect.GrantSession -> AuthEvent.Granted(effect.challenge.id)
+                is Effect.Publish -> {
+                    stateAtPublication = actor.state.value
+                    null
+                }
                 else -> null
             }
         }
-        val actor = PlayerActor(player, this, reducer, runner)
+        actor = PlayerActor(player, this, reducer, runner)
         try {
             val conn = conn()
             actor.offer(AuthEvent.Connect(conn))
@@ -86,9 +93,15 @@ class PlayerActorTest {
             val challenge = (actor.state.value as AuthState.Challenged).challenge
 
             actor.offer(AuthEvent.DecisionMade(challenge.id, account, Decision.APPROVE))
+            actor.offer(AuthEvent.DecisionMade(challenge.id, ChannelAccount(ChannelId.TELEGRAM, "12"), Decision.DENY))
             advanceUntilIdle()
 
             assertTrue(actor.state.value is AuthState.Verified)
+            assertEquals(actor.state.value, stateAtPublication)
+            assertEquals(
+                SentinelEvent.LoginApproved(player.value, account.channel),
+                runner.effects.filterIsInstance<Effect.Publish>().single().event,
+            )
             assertTrue(runner.effects.any { it is Effect.GrantSession })
         } finally {
             actor.close()

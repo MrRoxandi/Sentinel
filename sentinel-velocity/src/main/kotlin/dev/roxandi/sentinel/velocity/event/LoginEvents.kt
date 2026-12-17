@@ -6,10 +6,19 @@ package dev.roxandi.sentinel.velocity.event
 import java.util.UUID
 
 /**
- * Fired on the Velocity event bus after a login was confirmed in a channel and the session
- * is stored. Logins covered by an existing session do not fire it.
+ * Stored session and committed verification, not completed admission.
+ * [channel] is the player's factor; [secondChannel] is the optional second approver's channel.
  */
-data class SentinelLoginApprovedEvent(val player: UUID, val channel: String)
+data class SentinelLoginApprovedEvent @JvmOverloads constructor(
+    val player: UUID,
+    val channel: String,
+    val secondChannel: String? = null,
+)
 
-/** Fired after a login was denied in a channel; [banned] when the network was banned too. */
-data class SentinelLoginDeniedEvent(val player: UUID, val channel: String, val banned: Boolean)
+/** Accepted denial by [secondChannel] if present, otherwise [channel]. [banned] means a ban was requested. */
+data class SentinelLoginDeniedEvent @JvmOverloads constructor(
+    val player: UUID,
+    val channel: String,
+    val banned: Boolean,
+    val secondChannel: String? = null,
+)

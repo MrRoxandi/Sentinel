@@ -172,7 +172,6 @@ class SentinelCore(
 
     // ponytail: in memory and per node; a restart or another proxy forgets the bypass.
     private val bypasses = ConcurrentHashMap<PlayerId, Instant>()
-    private val deciders = ConcurrentHashMap<ChallengeId, ChannelId>()
     private val secondPrompts = ConcurrentHashMap<ChallengeId, DeliveryRef>()
     private val integrations = ConcurrentHashMap<String, AuthIntegration>()
     private var cluster: ClusterCoordinator? = null
@@ -624,6 +623,11 @@ class SentinelCore(
 
 
     override suspend fun run(player: PlayerId, effect: Effect): AuthEvent? = when (effect) {
+        is Effect.Publish -> {
+            events.emit(effect.event)
+            null
+        }
+
         is Effect.Hold -> {
             platform.hold(effect.challenge)
             null
@@ -664,7 +668,6 @@ class SentinelCore(
 
         is Effect.ClosePrompts -> {
             metrics.inc("sentinel_decisions_" + effect.outcome.name.lowercase() + "_total")
-            deciders.remove(effect.challengeId)
             promptService.close(effect.challengeId, effect.outcome)
             null
         }
@@ -704,9 +707,6 @@ class SentinelCore(
                     "sentinel_login_confirm_millis",
                     clock.millis() - effect.challenge.createdAt.toEpochMilli(),
                 )
-                deciders.remove(effect.challenge.id)?.let { via ->
-                    events.tryEmit(SentinelEvent.LoginApproved(player.value, via))
-                }
                 AuthEvent.Granted(effect.challenge.id)
             } else {
                 AuthEvent.GrantRejected(effect.challenge.id, "account epoch changed")
@@ -857,12 +857,7 @@ class SentinelCore(
                 return@launch
             }
             Log.debug("decision") { "challenge=$challengeId channel=${from.channel} decision=$decision" }
-            deciders[challengeId] = from.channel
             actors.actorFor(owner).offer(AuthEvent.DecisionMade(challengeId, from, decision))
-            if (decision == Decision.DENY || decision == Decision.BAN) {
-                deciders.remove(challengeId)
-                events.tryEmit(SentinelEvent.LoginDenied(owner.value, from.channel, decision == Decision.BAN))
-            }
         }
     }
 

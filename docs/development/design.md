@@ -89,9 +89,10 @@ optional `Sentinel-TOTP-<version>.jar` addon. All target Java 21.
    the connection configuration phase (Paper), and a card with the address, server, client
    and expiry time is sent to every linked channel that has notifications enabled. A
    channel that throws is retried twice; the player is told which channels got no card.
-6. The first valid decision closes the remaining cards and either releases the player or
-   disconnects them. A deny can also ban the network. Platform events
-   (`SentinelLoginApprovedEvent`, `SentinelLoginDeniedEvent`) tell other plugins.
+6. The reducer accepts the first valid decision at each stage. It carries the player's
+   factor and optional second approver's channel through `Granting`. Only a committed
+   denial or a stored session accepted into `Verified` produces a [login event](addons.md#events-for-other-plugins).
+   Publication and platform release or kick are independent effects; listeners have no veto.
 7. An approval issues a session bound to the network prefix: `/32` for IPv4, `/64` for
    IPv6 by default. "Allow and trust" issues a longer session for the player's own
    network.

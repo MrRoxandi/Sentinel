@@ -8,6 +8,7 @@ import dev.roxandi.sentinel.api.ChannelId
 import dev.roxandi.sentinel.api.ChallengeId
 import dev.roxandi.sentinel.api.Decision
 import dev.roxandi.sentinel.api.PromptOutcome
+import dev.roxandi.sentinel.api.SentinelEvent
 import dev.roxandi.sentinel.core.model.AuthEvent
 import dev.roxandi.sentinel.core.model.AuthState
 import dev.roxandi.sentinel.core.model.CheckVerdict
@@ -36,6 +37,7 @@ class AuthReducerTest {
     private val reducer = AuthReducer({ policies }, clock)
     private val account = ChannelAccount(ChannelId.DISCORD, "42")
     private val secondAccount = ChannelAccount(ChannelId.DISCORD, "99")
+    private val totp = ChannelAccount(ChannelId.TOTP, "42")
 
     private fun conn(id: UUID = UUID.randomUUID()) = ConnectionInfo(
         connectionId = id,
@@ -91,6 +93,7 @@ class AuthReducerTest {
         assertTrue(result.effects.contains(Effect.Release(c)))
         assertTrue(result.effects.none { it is Effect.GrantSession })
         assertTrue(result.effects.any { it is Effect.Audit && it.action == "login.bypass" })
+        assertTrue(result.effects.none { it is Effect.Publish })
     }
 
     @Test
@@ -101,6 +104,7 @@ class AuthReducerTest {
         assertTrue(result.effects.contains(Effect.Release(c)))
         assertTrue(result.effects.contains(Effect.TouchSession(id, Networks.display(c.address))))
         assertTrue(result.effects.any { it is Effect.Audit && it.action == "login.session" })
+        assertTrue(result.effects.none { it is Effect.Publish })
         assertTrue(result.effects.none { it is Effect.NotifyNewAddress })
     }
 
@@ -202,29 +206,81 @@ class AuthReducerTest {
     }
 
     @Test
+    fun `winning TOTP approval survives competing callbacks and publishes only on current grant`() {
+        val (state, challenge) = challenged()
+        val approved = reducer.reduce(state, AuthEvent.DecisionMade(challenge.id, totp, Decision.APPROVE))
+        assertTrue(approved.effects.none { it is Effect.Publish })
+        for (decision in Decision.entries) {
+            val late = reducer.reduce(approved.state, AuthEvent.DecisionMade(challenge.id, account, decision))
+            assertEquals(approved.state, late.state)
+            assertTrue(late.effects.isEmpty())
+        }
+        assertTrue(reducer.reduce(approved.state, AuthEvent.Granted(ChallengeId.random())).effects.isEmpty())
+        val granted = AuthEvent.Granted(challenge.id)
+        val disconnected = reducer.reduce(approved.state, AuthEvent.Disconnect(challenge.connection.connectionId))
+        assertTrue(reducer.reduce(disconnected.state, granted).effects.isEmpty())
+        val verified = reducer.reduce(approved.state, granted)
+        assertTrue(verified.state is AuthState.Verified)
+        assertEquals(
+            SentinelEvent.LoginApproved(challenge.connection.playerId.value, ChannelId.TOTP),
+            verified.effects.filterIsInstance<Effect.Publish>().single().event,
+        )
+        assertTrue(reducer.reduce(verified.state, granted).effects.isEmpty())
+    }
+
+    @Test
+    fun `denial publishes once and a stale or competing decision publishes nothing`() {
+        val (state, challenge) = challenged()
+        val deny = AuthEvent.DecisionMade(challenge.id, account, Decision.DENY)
+        assertTrue(reducer.reduce(state, deny.copy(challengeId = ChallengeId.random())).effects.isEmpty())
+        val denied = reducer.reduce(state, deny)
+        assertEquals(
+            SentinelEvent.LoginDenied(challenge.connection.playerId.value, account.channel, false),
+            denied.effects.filterIsInstance<Effect.Publish>().single().event,
+        )
+        assertTrue(reducer.reduce(denied.state, deny).effects.isEmpty())
+        assertTrue(reducer.reduce(denied.state, deny.copy(by = totp, decision = Decision.APPROVE)).effects.isEmpty())
+    }
+
+    @Test
     fun `first approval with four eyes waits for a second admin`() {
         val (state, challenge) = challenged(second = true)
         val result = reducer.reduce(state, AuthEvent.DecisionMade(challenge.id, account, Decision.APPROVE))
         assertTrue(result.state is AuthState.AwaitingApproval)
         assertTrue(result.effects.contains(Effect.RequestSecondApproval(challenge, account)))
+        assertTrue(result.effects.none { it is Effect.Publish })
         assertTrue(result.effects.none { it is Effect.GrantSession })
     }
 
     @Test
     fun `second admin approval grants the session`() {
         val (state, challenge) = challenged(second = true)
-        val awaiting = reducer.reduce(state, AuthEvent.DecisionMade(challenge.id, account, Decision.APPROVE_AND_TRUST)).state
+        val awaiting = reducer.reduce(state, AuthEvent.DecisionMade(challenge.id, totp, Decision.APPROVE_AND_TRUST)).state
         val result = reducer.reduce(awaiting, AuthEvent.SecondDecisionMade(challenge.id, secondAccount, Decision.APPROVE))
         assertTrue(result.state is AuthState.Granting)
         assertTrue(result.effects.contains(Effect.GrantSession(challenge, true)))
         assertTrue(result.effects.contains(Effect.CloseSecondApproval(challenge.id, PromptOutcome.APPROVED)))
+        assertTrue(result.effects.none { it is Effect.Publish })
+        val late = AuthEvent.SecondDecisionMade(challenge.id, secondAccount, Decision.DENY)
+        assertTrue(reducer.reduce(result.state, late).effects.isEmpty())
+        val verified = reducer.reduce(result.state, AuthEvent.Granted(challenge.id))
+        assertEquals(
+            SentinelEvent.LoginApproved(challenge.connection.playerId.value, totp.channel, secondAccount.channel),
+            verified.effects.filterIsInstance<Effect.Publish>().single().event,
+        )
     }
 
     @Test
     fun `second admin denial closes the login`() {
         val (state, challenge) = challenged(second = true)
-        val awaiting = reducer.reduce(state, AuthEvent.DecisionMade(challenge.id, account, Decision.APPROVE)).state
-        val result = reducer.reduce(awaiting, AuthEvent.SecondDecisionMade(challenge.id, secondAccount, Decision.DENY))
+        val awaiting = reducer.reduce(state, AuthEvent.DecisionMade(challenge.id, totp, Decision.APPROVE)).state
+        val denial = AuthEvent.SecondDecisionMade(challenge.id, secondAccount, Decision.DENY)
+        val result = reducer.reduce(awaiting, denial)
+        assertEquals(
+            SentinelEvent.LoginDenied(challenge.connection.playerId.value, totp.channel, false, secondAccount.channel),
+            result.effects.filterIsInstance<Effect.Publish>().single().event,
+        )
+        assertTrue(reducer.reduce(result.state, denial).effects.isEmpty())
         assertEquals(AuthState.Closed(CloseReason.DENIED, challenge.connection.connectionId), result.state)
         assertTrue(result.effects.contains(Effect.CloseSecondApproval(challenge.id, PromptOutcome.DENIED)))
     }
@@ -261,6 +317,10 @@ class AuthReducerTest {
         val result = reducer.reduce(state, AuthEvent.DecisionMade(challenge.id, account, Decision.BAN))
         assertEquals(AuthState.Closed(CloseReason.BANNED, challenge.connection.connectionId), result.state)
         assertTrue(result.effects.contains(Effect.PersistBan(challenge, account)))
+        assertEquals(
+            SentinelEvent.LoginDenied(challenge.connection.playerId.value, account.channel, true),
+            result.effects.filterIsInstance<Effect.Publish>().single().event,
+        )
         assertTrue(result.effects.contains(Effect.ClosePrompts(challenge.id, PromptOutcome.BANNED)))
     }
 
@@ -280,6 +340,7 @@ class AuthReducerTest {
         val result = reducer.reduce(state, AuthEvent.DecisionMade(challenge.id, account, Decision.APPROVE))
         assertEquals(AuthState.Closed(CloseReason.TIMEOUT, challenge.connection.connectionId), result.state)
         assertTrue(result.effects.contains(Effect.ClosePrompts(challenge.id, PromptOutcome.EXPIRED)))
+        assertTrue(result.effects.none { it is Effect.Publish })
     }
 
     @Test
@@ -299,6 +360,7 @@ class AuthReducerTest {
         val result = reducer.reduce(granting, AuthEvent.GrantRejected(challenge.id, "epoch changed"))
         assertEquals(AuthState.Closed(CloseReason.GRANT_FAILED, challenge.connection.connectionId), result.state)
         assertTrue(result.effects.any { it is Effect.Kick && it.messageKey == "auth.grant-failed" })
+        assertTrue(result.effects.none { it is Effect.Publish })
     }
 
     @Test

@@ -328,10 +328,12 @@ class SentinelVelocityPlugin @Inject constructor(
             core.sentinelEvents.collect { event ->
                 when (event) {
                     is SentinelEvent.LoginApproved ->
-                        proxy.eventManager.fireAndForget(SentinelLoginApprovedEvent(event.player, event.via.value))
+                        proxy.eventManager.fireAndForget(SentinelLoginApprovedEvent(event.player, event.via.value, event.secondVia?.value))
 
                     is SentinelEvent.LoginDenied ->
-                        proxy.eventManager.fireAndForget(SentinelLoginDeniedEvent(event.player, event.via.value, event.banned))
+                        proxy.eventManager.fireAndForget(
+                            SentinelLoginDeniedEvent(event.player, event.via.value, event.banned, event.secondVia?.value),
+                        )
 
                     else -> Unit
                 }

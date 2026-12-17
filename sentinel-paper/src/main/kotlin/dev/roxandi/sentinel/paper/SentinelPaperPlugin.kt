@@ -257,11 +257,13 @@ class SentinelPaperPlugin : JavaPlugin() {
                 when (event) {
                     is SentinelEvent.LoginApproved -> {
                         placeholders?.invalidate(event.player)
-                        server.pluginManager.callEvent(SentinelLoginApprovedEvent(event.player, event.via.value))
+                        server.pluginManager.callEvent(SentinelLoginApprovedEvent(event.player, event.via.value, event.secondVia?.value))
                     }
 
                     is SentinelEvent.LoginDenied ->
-                        server.pluginManager.callEvent(SentinelLoginDeniedEvent(event.player, event.via.value, event.banned))
+                        server.pluginManager.callEvent(
+                            SentinelLoginDeniedEvent(event.player, event.via.value, event.banned, event.secondVia?.value),
+                        )
 
                     else -> Unit
                 }
