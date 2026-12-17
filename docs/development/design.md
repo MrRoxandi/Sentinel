@@ -77,6 +77,9 @@ optional `Sentinel-TOTP-<version>.jar` addon. All target Java 21.
 2. A banned network or a frozen account is refused. An emergency bypass from the console
    (`sentinel bypass`) lets the player in without a challenge or a session.
 3. With `staff-only`, a player outside `required-for` continues whatever links they have.
+   The gate snapshots the policy once and checks permissions and `group.<name>` nodes
+   together for both staff and four-eyes rules. An unavailable live check denies entry;
+   it is neither a negative match nor a storage failure.
    If the player is not linked and 2FA is optional for them, the connection continues. If
    2FA is required for them, the player is kicked with instructions, unless no channel is
    loaded at all: in that observation mode the player continues and the log names them.
@@ -174,9 +177,9 @@ game mode and flight state are restored) when:
 
 - the server is older than 1.21.7;
 - a primary login plugin such as AuthMe is registered, because it authenticates in the world;
-- `authentication.four-eyes.groups` is not empty, because groups are permissions and permissions
-  do not exist before the join;
-- the player has no link, so that `required-for` is evaluated with their permissions.
+- `authentication.staff-only` is true or `authentication.four-eyes.groups` is not empty:
+  the dialog has no live permissions and defers the decision until join;
+- the player has no qualifying link, so that `required-for` is evaluated with their permissions.
 
 The same jar runs on Folia (`folia-supported: true`) with one code path. Sentinel's own work
 (database, messengers, the state machine) runs in a coroutine scope on `Dispatchers.Default`, off

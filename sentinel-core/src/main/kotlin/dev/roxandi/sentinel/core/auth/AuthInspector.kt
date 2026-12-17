@@ -3,6 +3,7 @@
 
 package dev.roxandi.sentinel.core.auth
 
+import dev.roxandi.sentinel.core.config.AuthenticationConfig
 import dev.roxandi.sentinel.core.config.SentinelConfig
 import dev.roxandi.sentinel.core.log.Log
 import dev.roxandi.sentinel.core.model.CheckVerdict
@@ -16,10 +17,24 @@ import dev.roxandi.sentinel.core.port.LinksPort
 import dev.roxandi.sentinel.core.port.SessionRecord
 import dev.roxandi.sentinel.core.port.SessionsPort
 import java.time.Clock
+import kotlinx.coroutines.CancellationException
 
-/** Platform answer to "does this player have to use 2FA at all" (permissions, groups). */
+enum class Requirement { REQUIRED, NOT_REQUIRED, UNKNOWN }
+
+data class StaffCheck(val requirement: Requirement, val secondApproval: Boolean = false)
+
+fun AuthenticationConfig.checkStaff(hasPermission: (String) -> Boolean): StaffCheck {
+    val required = requiredFor.permissions.any(hasPermission) || requiredFor.groups.any { hasPermission("group.$it") }
+    return StaffCheck(
+        if (required) Requirement.REQUIRED else Requirement.NOT_REQUIRED,
+        fourEyes.groups.any { hasPermission("group.$it") },
+    )
+}
+
+fun AuthenticationConfig.canUseDialog(): Boolean = enabled && !staffOnly && !fourEyes.enabled
+
 fun interface TwoFactorRequirement {
-    suspend fun required(player: PlayerId): Boolean
+    suspend fun check(player: PlayerId, policy: AuthenticationConfig): StaffCheck
 }
 
 /** Platform answer to "is this Discord account a member with the role" (whitelist rules). */
@@ -40,8 +55,7 @@ class AuthInspector(
     private val config: () -> SentinelConfig,
     private val clock: Clock = Clock.systemUTC(),
     private val discordAccess: DiscordAccess? = null,
-    private val channelQualified: (dev.roxandi.sentinel.api.ChannelId) -> Boolean = { true },
-    private val fourEyes: suspend (PlayerId) -> Boolean = { false },
+    private val channelQualified: (dev.roxandi.sentinel.api.ChannelId, SentinelConfig) -> Boolean = { _, _ -> true },
     private val geo: GeoProvider? = null,
     /** False while no channel is loaded: nobody could link, so nobody is held (observation mode). */
     private val linkingAvailable: () -> Boolean = { true },
@@ -49,9 +63,8 @@ class AuthInspector(
     private val bypassed: (PlayerId) -> Boolean = { false },
 ) {
 
-    suspend fun inspect(conn: ConnectionInfo): CheckVerdict {
+    suspend fun inspect(conn: ConnectionInfo, cfg: SentinelConfig = config()): CheckVerdict {
         val now = clock.instant()
-        val cfg = config()
         val account = accounts.ensure(conn.playerId, conn.username)
 
         if (cfg.security.ipBan.enabled) {
@@ -68,7 +81,7 @@ class AuthInspector(
         if (accounts.isFrozen(conn.playerId)) return CheckVerdict.Frozen(accounts.frozenReason(conn.playerId))
         if (bypassed(conn.playerId)) return CheckVerdict.Bypassed
 
-        val playerLinks = links.forPlayer(conn.playerId).filter { channelQualified(it.channel) }
+        val playerLinks = links.forPlayer(conn.playerId).filter { channelQualified(it.channel, cfg) }
         val accessRule = cfg.access.servers[conn.targetServer ?: "default"]
         if (accessRule != null) {
             accessRule.requireLink?.let { required ->
@@ -85,18 +98,28 @@ class AuthInspector(
         val authentication = cfg.authentication
         if (!authentication.enabled) return CheckVerdict.NotRequired
 
-        val required = requirements.required(conn.playerId)
-        if (authentication.staffOnly && !required) return CheckVerdict.NotRequired
-        if (playerLinks.isEmpty()) {
-            if (!required) return CheckVerdict.NotRequired
-            if (!linkingAvailable()) {
-                Log.warn("Observation mode: ${conn.username} needs a second factor, but no channel is configured; let in")
-                return CheckVerdict.NotRequired
+        var secondApproval = false
+        if (playerLinks.isEmpty() || !authentication.canUseDialog()) {
+            val staff = try {
+                requirements.check(conn.playerId, authentication)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.error("Permission check failed for ${conn.username}", e)
+                StaffCheck(Requirement.UNKNOWN)
             }
-            return CheckVerdict.LinkRequired
+            when (staff.requirement) {
+                Requirement.UNKNOWN -> return CheckVerdict.AccessDenied("auth.unavailable")
+                Requirement.NOT_REQUIRED -> if (authentication.staffOnly || playerLinks.isEmpty()) return CheckVerdict.NotRequired
+                Requirement.REQUIRED -> if (playerLinks.isEmpty()) {
+                    if (linkingAvailable()) return CheckVerdict.LinkRequired
+                    Log.warn("Observation mode: ${conn.username} needs a second factor, but no channel is configured; let in")
+                    return CheckVerdict.NotRequired
+                }
+            }
+            secondApproval = staff.secondApproval
         }
 
-        val secondApproval = fourEyes(conn.playerId)
         val country = geo?.country(conn.address)
         val network = networkOf(conn, cfg)
         sessions.findValid(conn.playerId, network, now)?.let { session ->

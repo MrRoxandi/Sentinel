@@ -3,6 +3,10 @@
 
 package dev.roxandi.sentinel.paper
 
+import dev.roxandi.sentinel.core.auth.Requirement
+import dev.roxandi.sentinel.core.auth.StaffCheck
+import dev.roxandi.sentinel.core.auth.checkStaff
+import dev.roxandi.sentinel.core.config.AuthenticationConfig
 import dev.roxandi.sentinel.core.locale.Messages
 import dev.roxandi.sentinel.core.model.Challenge
 import dev.roxandi.sentinel.core.model.ConnectionInfo
@@ -52,7 +56,17 @@ class PaperPlatform(
         frozen += player
     }
 
+    fun clearPending(player: UUID) {
+        frozen -= player
+    }
+
     fun isFrozen(player: UUID): Boolean = player in frozen
+
+    suspend fun staffCheck(uuid: UUID, policy: AuthenticationConfig): StaffCheck {
+        var result = StaffCheck(Requirement.UNKNOWN)
+        onPlayer(uuid) { player -> result = policy.checkStaff(player::hasPermission) }
+        return result
+    }
 
     override suspend fun hold(challenge: Challenge) {
         val uuid = challenge.connection.playerId.value

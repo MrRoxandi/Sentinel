@@ -28,9 +28,10 @@ class PaperGateListener(private val plugin: SentinelPaperPlugin) : Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun onJoin(event: PlayerJoinEvent) {
-        if (!plugin.config().authentication.enabled) return
+        val config = plugin.config()
+        if (!config.authentication.enabled) return
         val player = event.player
-        if (plugin.core.isVerified(PlayerId(player.uniqueId))) return
+        if (connections[player.uniqueId]?.let { plugin.core.isVerified(it) } == true) return
         val conn = ConnectionInfo(
             connectionId = UUID.randomUUID(),
             playerId = PlayerId(player.uniqueId),
@@ -41,21 +42,26 @@ class PaperGateListener(private val plugin: SentinelPaperPlugin) : Listener {
             clientLocale = player.locale().language,
         )
         connections[player.uniqueId] = conn
+        // Freeze before returning from join, except while a primary plugin needs its login commands.
+        val primary = plugin.core.integrations().isNotEmpty()
+        if (!primary) plugin.platform.markPending(player.uniqueId)
         plugin.scope.launch {
             var waited = 0
             while (!plugin.core.isPrimaryAuthenticated(PlayerId(player.uniqueId)) && waited < 300) {
+                if (connections[player.uniqueId] != conn) return@launch
                 kotlinx.coroutines.delay(1_000)
                 waited++
             }
-            if (!plugin.core.isPrimaryAuthenticated(PlayerId(player.uniqueId))) return@launch
-            plugin.platform.markPending(player.uniqueId)
-            runCatching { plugin.core.gate(conn) }
+            if (!plugin.core.isPrimaryAuthenticated(PlayerId(player.uniqueId)) || connections[player.uniqueId] != conn) return@launch
+            if (primary) plugin.platform.markPending(player.uniqueId)
+            runCatching { plugin.core.gate(conn, config) }
         }
     }
 
     @EventHandler
     fun onQuit(event: PlayerQuitEvent) {
         val conn = connections.remove(event.player.uniqueId) ?: return
+        plugin.platform.clearPending(event.player.uniqueId)
         plugin.scope.launch { plugin.core.onDisconnect(conn) }
     }
 

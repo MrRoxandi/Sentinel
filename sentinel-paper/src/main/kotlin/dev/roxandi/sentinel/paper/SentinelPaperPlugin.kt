@@ -146,10 +146,7 @@ class SentinelPaperPlugin : JavaPlugin() {
         geoProvider = geo
         platform = PaperPlatform(this, messages)
 
-        val requirement = TwoFactorRequirement { player ->
-            val online = server.getPlayer(player.value) ?: return@TwoFactorRequirement false
-            cfg.authentication.requiredFor.permissions.any { online.hasPermission(it) }
-        }
+        val requirement = TwoFactorRequirement { player, policy -> platform.staffCheck(player.value, policy) }
         messengers = MessengersConfigLoader(dataFolder.toPath()).load()
         Startup.report(cfg, messengers, needsWaitingServer = false)
         if (cfg.cluster.enabled) logger.warning("cluster.enabled has no effect on Paper")
@@ -179,11 +176,6 @@ class SentinelPaperPlugin : JavaPlugin() {
             approvals = approvals,
             channelStorage = channelData,
             geo = geo,
-            fourEyesCheck = { player ->
-                val groups = config().authentication.fourEyes.groups
-                val online = server.getPlayer(player.value)
-                groups.isNotEmpty() && online != null && groups.any { online.hasPermission("group.$it") }
-            },
         )
         if (cfg.metrics.enabled) {
             metricsServer = runCatching {

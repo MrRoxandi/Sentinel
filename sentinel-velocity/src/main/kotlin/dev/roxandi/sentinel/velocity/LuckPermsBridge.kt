@@ -36,16 +36,6 @@ class LuckPermsBridge(
         null
     }
 
-    suspend fun groups(player: PlayerId): Set<String> = withContext(Dispatchers.IO) {
-        val api = api() ?: return@withContext emptySet()
-        runCatching {
-            val map = user(api, player.value)?.cachedData?.permissionData?.permissionMap ?: return@runCatching emptySet()
-            map.filter { (node, value) -> value && node.startsWith("group.") }
-                .keys.map { it.removePrefix("group.") }
-                .toSet()
-        }.getOrDefault(emptySet())
-    }
-
     suspend fun inGroup(player: PlayerId, group: String): Boolean = withContext(Dispatchers.IO) {
         val api = api() ?: return@withContext false
         runCatching {

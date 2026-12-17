@@ -9,6 +9,7 @@ import com.velocitypowered.api.event.connection.DisconnectEvent
 import com.velocitypowered.api.event.player.ServerPreConnectEvent
 import com.velocitypowered.api.event.EventTask
 import dev.roxandi.sentinel.core.SentinelCore
+import dev.roxandi.sentinel.core.config.SentinelConfig
 import dev.roxandi.sentinel.core.model.ConnectionInfo
 import dev.roxandi.sentinel.core.model.PlayerId
 import dev.roxandi.sentinel.core.platform.GateResult
@@ -22,19 +23,20 @@ import kotlinx.coroutines.launch
 class VelocityGateListener(
     private val core: SentinelCore,
     private val scope: CoroutineScope,
-    private val waitingServer: () -> String?,
-    private val enabled: () -> Boolean,
+    private val config: () -> SentinelConfig,
+    private val virtualLimbo: Boolean,
 ) {
     private val connections = ConcurrentHashMap<UUID, ConnectionInfo>()
 
     @Subscribe(order = PostOrder.LAST)
     fun onPreConnect(event: ServerPreConnectEvent): EventTask? {
-        if (!event.result.isAllowed || !enabled()) return null
+        val cfg = config()
+        if (!event.result.isAllowed || !cfg.authentication.enabled) return null
         val target = event.originalServer.serverInfo.name
         // The waiting room must never be gated, or a challenged player could not enter it.
-        if (target == waitingServer()) return null
+        if (!virtualLimbo && target == cfg.authentication.waitingServer) return null
         val player = event.player
-        if (core.isVerified(PlayerId(player.uniqueId))) return null
+        if (connections[player.uniqueId]?.let { core.isVerified(it) } == true) return null
 
         val conn = connections.computeIfAbsent(player.uniqueId) {
             ConnectionInfo(
@@ -54,7 +56,7 @@ class VelocityGateListener(
         return EventTask.resumeWhenComplete(
             scope.future {
                 if (!core.isPrimaryAuthenticated(PlayerId(player.uniqueId))) return@future
-                when (core.gate(connections.getValue(player.uniqueId))) {
+                when (core.gate(connections.getValue(player.uniqueId), cfg)) {
                     GateResult.ALLOW -> Unit
                     GateResult.HELD, GateResult.DENY ->
                         event.result = ServerPreConnectEvent.ServerResult.denied()

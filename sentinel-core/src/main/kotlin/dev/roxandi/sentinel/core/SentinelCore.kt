@@ -136,7 +136,6 @@ class SentinelCore(
     private val discordAccess: DiscordAccess? = null,
     private val channelStorage: ChannelStorage = dev.roxandi.sentinel.core.channel.EmptyChannelStorage,
     private val approvals: ApprovalsPort? = null,
-    private val fourEyesCheck: suspend (PlayerId) -> Boolean = { false },
     private val geo: dev.roxandi.sentinel.core.net.GeoProvider? = null,
     val metrics: Metrics = Metrics(),
 ) : EffectRunner {
@@ -157,8 +156,7 @@ class SentinelCore(
         config = configProvider,
         clock = clock,
         discordAccess = discordAccess,
-        channelQualified = { id -> qualifiedChannel(id) },
-        fourEyes = { player -> fourEyesCheck(player) },
+        channelQualified = ::qualifiedChannel,
         geo = geo,
         linkingAvailable = { channels.all().isNotEmpty() },
         bypassed = { player -> bypasses[player]?.isAfter(clock.instant()) == true },
@@ -301,6 +299,9 @@ class SentinelCore(
 
     fun isVerified(player: PlayerId): Boolean = actors.get(player)?.state?.value is AuthState.Verified
 
+    fun isVerified(conn: ConnectionInfo): Boolean =
+        (actors.get(conn.playerId)?.state?.value as? AuthState.Verified)?.conn?.connectionId == conn.connectionId
+
     fun activeActors(): Long = actors.size()
 
     /** The shared `/sentinel doctor` checks, including a live database round trip. */
@@ -315,10 +316,10 @@ class SentinelCore(
     fun channelStatuses(): Map<String, String> =
         channels.all().associate { it.id.value to it.status().name }
 
-    suspend fun gate(conn: ConnectionInfo): GateResult {
+    suspend fun gate(conn: ConnectionInfo, cfg: SentinelConfig = configProvider()): GateResult {
         val existing = gates[conn.connectionId]
         if (existing != null) return existing.await()
-        val deferred = scope.async { runGate(conn) }
+        val deferred = scope.async { runGate(conn, cfg) }
         val prior = gates.putIfAbsent(conn.connectionId, deferred)
         if (prior != null) {
             deferred.cancel()
@@ -331,8 +332,7 @@ class SentinelCore(
         }
     }
 
-    private suspend fun runGate(conn: ConnectionInfo): GateResult {
-        val cfg = configProvider()
+    private suspend fun runGate(conn: ConnectionInfo, cfg: SentinelConfig): GateResult {
         val network = Networks.of(conn.address, cfg.sessions.ipv4Prefix, cfg.sessions.ipv6Prefix)
         if (!playerLimiter.hasTokens(listOf(conn.playerId)) || !networkLimiter.hasTokens(listOf(network))) {
             val locale = accounts.get(conn.playerId)?.locale
@@ -346,7 +346,7 @@ class SentinelCore(
         val actor = actors.actorFor(conn.playerId)
         actor.offer(AuthEvent.Connect(conn))
         try {
-            val verdict = inspector.inspect(conn)
+            val verdict = inspector.inspect(conn, cfg)
             Log.debug("gate") { "${conn.username} server=${conn.targetServer} verdict=${verdict::class.simpleName}" }
             actor.offer(AuthEvent.Checked(conn, verdict))
         } catch (e: Exception) {
@@ -596,9 +596,9 @@ class SentinelCore(
 
     suspend fun activeSessions(player: PlayerId): Int = sessions.listActive(player, clock.instant()).size
 
-    private fun qualifiedChannel(id: ChannelId): Boolean {
+    fun qualifiedChannel(id: ChannelId, cfg: SentinelConfig): Boolean {
         val channel = channels.get(id) ?: return true
-        val required = configProvider().channels.requiredCapability
+        val required = cfg.channels.requiredCapability
         return when (required) {
             dev.roxandi.sentinel.core.config.RequiredCapability.PUSH_OR_CODE ->
                 dev.roxandi.sentinel.api.channel.Capability.PUSH_APPROVAL in channel.capabilities ||
