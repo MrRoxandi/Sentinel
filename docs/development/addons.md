@@ -120,10 +120,26 @@ writing an addon. Add the Sentinel jar as a `compileOnly` dependency and listen 
 | Login confirmed in a channel, session stored | `dev.roxandi.sentinel.velocity.event.SentinelLoginApprovedEvent` | `dev.roxandi.sentinel.paper.event.SentinelLoginApprovedEvent` |
 | Login denied in a channel | `dev.roxandi.sentinel.velocity.event.SentinelLoginDeniedEvent` | `dev.roxandi.sentinel.paper.event.SentinelLoginDeniedEvent` |
 
-Both carry `player` (UUID) and `channel` (`discord`, `telegram`, `vk`, `totp` or an addon's
-id); the denied event also has `banned`. A login covered by an existing session fires
-neither. On Paper the events are asynchronous: switch to the main thread before touching the
-world.
+These are non-cancellable notifications. Sentinel publishes at most one result per challenge:
+
+- **Approved** means the session was stored and the core committed `Verified` for that
+  challenge. Platform release runs independently. The player may not have joined yet or
+  may already have disconnected.
+- **Denied** means the core accepted a denial or ban. `banned` means the decision requested
+  a network ban, not that the write or kick has finished.
+- Reused sessions, observation mode, administrative bypass and other unchallenged logins
+  fire neither event. Neither do timeouts, cancelled challenges, failed grants, invalid
+  codes, stale callbacks or losing decisions.
+
+Both carry `player` (UUID) and `channel`, the winning player factor (`discord`, `telegram`,
+`vk`, `totp` for a verified login code, or an addon's id). With four-eyes approval, the
+first approval alone fires nothing. The final event retains `channel` and sets `secondChannel`
+to the deciding administrator's channel, even if both used Discord. A second-stage refusal
+is a denial without a ban. For a single decision `secondChannel` is null.
+
+**Paper:** both events run asynchronously on a worker thread. Keep handlers short. Schedule
+player or world access on the server's main thread (the appropriate entity or region
+scheduler on Folia), then look up the player again by UUID and check they are still online.
 
 ```kotlin
 @EventHandler
@@ -132,7 +148,8 @@ fun onApproved(event: SentinelLoginApprovedEvent) {
 }
 ```
 
-Inside the JVM the same information is available from `SentinelApi.get().events`.
+`SentinelApi.get().events` exposes the same results as `LoginApproved` and `LoginDenied`
+with `via` and `secondVia` for the two channels. This live stream has no replay.
 
 ## Versioning
 

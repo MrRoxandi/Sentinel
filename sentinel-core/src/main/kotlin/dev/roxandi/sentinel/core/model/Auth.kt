@@ -5,8 +5,10 @@ package dev.roxandi.sentinel.core.model
 
 import dev.roxandi.sentinel.api.ChallengeId
 import dev.roxandi.sentinel.api.ChannelAccount
+import dev.roxandi.sentinel.api.ChannelId
 import dev.roxandi.sentinel.api.Decision
 import dev.roxandi.sentinel.api.PromptOutcome
+import dev.roxandi.sentinel.api.SentinelEvent
 import java.net.InetAddress
 import java.time.Instant
 import java.util.UUID
@@ -97,7 +99,12 @@ sealed interface AuthState {
         val by: dev.roxandi.sentinel.api.ChannelAccount,
     ) : AuthState
 
-    data class Granting(val challenge: Challenge, val trust: Boolean) : AuthState
+    data class Granting(
+        val challenge: Challenge,
+        val trust: Boolean,
+        val via: ChannelId,
+        val secondVia: ChannelId? = null,
+    ) : AuthState
     data class Verified(val conn: ConnectionInfo, val since: Instant) : AuthState
     data class Closed(val reason: CloseReason, val connectionId: UUID? = null) : AuthState
 }
@@ -150,6 +157,7 @@ sealed interface AuthEvent {
 }
 
 sealed interface Effect {
+    data class Publish(val event: SentinelEvent) : Effect
     data class Hold(val challenge: Challenge) : Effect
     data class Release(val conn: ConnectionInfo) : Effect
     data class Kick(

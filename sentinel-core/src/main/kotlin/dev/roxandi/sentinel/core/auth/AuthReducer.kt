@@ -6,6 +6,7 @@ package dev.roxandi.sentinel.core.auth
 import dev.roxandi.sentinel.api.ChallengeId
 import dev.roxandi.sentinel.api.Decision
 import dev.roxandi.sentinel.api.PromptOutcome
+import dev.roxandi.sentinel.api.SentinelEvent
 import dev.roxandi.sentinel.core.model.AuthEvent
 import dev.roxandi.sentinel.core.model.AuthState
 import dev.roxandi.sentinel.core.model.Challenge
@@ -188,7 +189,7 @@ class AuthReducer(
                     )
                 } else {
                     Transition(
-                        AuthState.Granting(challenge, trust = trust),
+                        AuthState.Granting(challenge, trust, event.by.channel),
                         listOf(Effect.GrantSession(challenge, trust)),
                     )
                 }
@@ -201,6 +202,7 @@ class AuthReducer(
                 challengeId = challenge.id,
                 outcome = PromptOutcome.DENIED,
                 audit = "login.denied",
+                denial = SentinelEvent.LoginDenied(challenge.connection.playerId.value, event.by.channel, false),
             )
 
             Decision.BAN -> Transition(
@@ -209,6 +211,7 @@ class AuthReducer(
                     Effect.Kick(challenge.connection, "auth.banned"),
                     Effect.ClosePrompts(challenge.id, PromptOutcome.BANNED),
                     Effect.PersistBan(challenge, event.by),
+                    Effect.Publish(SentinelEvent.LoginDenied(challenge.connection.playerId.value, event.by.channel, true)),
                     Effect.Audit("login.banned", mapOf("channel" to event.by.channel.value)),
                 ),
             )
@@ -223,7 +226,7 @@ class AuthReducer(
 
         return when (event.decision) {
             Decision.APPROVE, Decision.APPROVE_AND_TRUST -> Transition(
-                AuthState.Granting(challenge, awaiting.trust),
+                AuthState.Granting(challenge, awaiting.trust, awaiting.by.channel, event.by.channel),
                 listOf(
                     Effect.ResolveApproval(challenge.id, "APPROVED", event.by),
                     Effect.CloseSecondApproval(challenge.id, PromptOutcome.APPROVED),
@@ -239,6 +242,9 @@ class AuthReducer(
                     Effect.ClosePrompts(challenge.id, PromptOutcome.DENIED),
                     Effect.CloseSecondApproval(challenge.id, PromptOutcome.DENIED),
                     Effect.ResolveApproval(challenge.id, "DENIED", event.by),
+                    Effect.Publish(
+                        SentinelEvent.LoginDenied(challenge.connection.playerId.value, awaiting.by.channel, false, event.by.channel),
+                    ),
                     Effect.Audit("login.second-denied", mapOf("by" to event.by.id)),
                 ),
             )
@@ -266,6 +272,9 @@ class AuthReducer(
             AuthState.Verified(granting.challenge.connection, clock.instant()),
             listOf(
                 Effect.Release(granting.challenge.connection),
+                Effect.Publish(
+                    SentinelEvent.LoginApproved(granting.challenge.connection.playerId.value, granting.via, granting.secondVia),
+                ),
                 Effect.ClosePrompts(granting.challenge.id, PromptOutcome.APPROVED),
                 Effect.Audit("login.approved", mapOf("address" to Networks.masked(granting.challenge.connection.address))),
             ),
@@ -396,9 +405,11 @@ class AuthReducer(
         challengeId: ChallengeId?,
         outcome: PromptOutcome?,
         audit: String,
+        denial: SentinelEvent.LoginDenied? = null,
     ): Transition {
         val effects = buildList {
             add(Effect.Kick(conn, messageKey))
+            if (denial != null) add(Effect.Publish(denial))
             if (challengeId != null && outcome != null) add(Effect.ClosePrompts(challengeId, outcome))
             add(Effect.Audit(audit, mapOf("address" to Networks.masked(conn.address))))
         }

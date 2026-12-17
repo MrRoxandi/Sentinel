@@ -8,10 +8,14 @@ import org.bukkit.event.Event
 import org.bukkit.event.HandlerList
 
 /**
- * Fired asynchronously after a login was confirmed in a channel and the session is stored.
- * Logins covered by an existing session do not fire it.
+ * Async notification of a stored session and committed verification, not completed admission.
+ * [channel] is the player's factor; [secondChannel] is the optional second approver's channel.
  */
-class SentinelLoginApprovedEvent(val player: UUID, val channel: String) : Event(true) {
+class SentinelLoginApprovedEvent @JvmOverloads constructor(
+    val player: UUID,
+    val channel: String,
+    val secondChannel: String? = null,
+) : Event(true) {
     override fun getHandlers(): HandlerList = HANDLERS
 
     companion object {
@@ -22,8 +26,13 @@ class SentinelLoginApprovedEvent(val player: UUID, val channel: String) : Event(
     }
 }
 
-/** Fired asynchronously after a login was denied in a channel; [banned] when the network was banned too. */
-class SentinelLoginDeniedEvent(val player: UUID, val channel: String, val banned: Boolean) : Event(true) {
+/** Async denial by [secondChannel] if present, otherwise [channel]. [banned] means a ban was requested. */
+class SentinelLoginDeniedEvent @JvmOverloads constructor(
+    val player: UUID,
+    val channel: String,
+    val banned: Boolean,
+    val secondChannel: String? = null,
+) : Event(true) {
     override fun getHandlers(): HandlerList = HANDLERS
 
     companion object {
