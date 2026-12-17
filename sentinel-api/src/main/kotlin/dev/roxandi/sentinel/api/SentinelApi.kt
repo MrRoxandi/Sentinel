@@ -37,8 +37,11 @@ interface SentinelApi {
 
     suspend fun isLinked(player: UUID, channel: ChannelId? = null): Boolean
 
-    /** Current connection only, no database round trip. */
+    /** Sentinel admitted this connection, including session reuse, exemption, bypass or fail-open. */
     fun isVerified(player: UUID): Boolean
+
+    /** A fresh challenge was approved and its session granted on this connection. */
+    fun completedTwoFactor(player: UUID): Boolean = false
 
     suspend fun revokeSessions(player: UUID, actor: String)
 

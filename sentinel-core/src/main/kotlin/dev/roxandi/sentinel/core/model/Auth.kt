@@ -105,7 +105,7 @@ sealed interface AuthState {
         val via: ChannelId,
         val secondVia: ChannelId? = null,
     ) : AuthState
-    data class Verified(val conn: ConnectionInfo, val since: Instant) : AuthState
+    data class Verified(val conn: ConnectionInfo, val since: Instant, val completedTwoFactor: Boolean = false) : AuthState
     data class Closed(val reason: CloseReason, val connectionId: UUID? = null) : AuthState
 }
 

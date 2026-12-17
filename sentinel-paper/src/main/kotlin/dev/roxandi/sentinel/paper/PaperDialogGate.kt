@@ -61,7 +61,10 @@ class PaperDialogGate(
         )
         // Compare the channel's remote address object, not equal IPs or even equal ports.
         val waiting = PaperPlatform.Waiting(conn, connection.address) { show(connection, it, locale) }
-        val previous = plugin.platform.waiting.put(uuid, waiting)
+        val previous = synchronized(plugin.core.connections) {
+            plugin.core.track(connection, conn, configuring = true)
+            plugin.platform.waiting.put(uuid, waiting)
+        }
         previous?.outcome?.complete(plugin.messages.render(locale, "auth.unavailable"))
         if (!plugin.isEnabled) waiting.outcome.complete(plugin.messages.render(locale, "auth.unavailable"))
         plugin.scope.launch {
@@ -71,7 +74,10 @@ class PaperDialogGate(
         }
         val refusal = runCatching {
             waiting.outcome.get(config.authentication.challengeTimeout.plus(GRACE).toMillis(), TimeUnit.MILLISECONDS)
-        }.getOrElse { plugin.messages.render(locale, "auth.timeout") }
+        }.getOrElse {
+            if (it is java.util.concurrent.TimeoutException) plugin.core.metrics.inc("sentinel_timeouts_dialog_total")
+            plugin.messages.render(locale, "auth.timeout")
+        }
         if (refusal != null) {
             plugin.platform.waiting.remove(uuid, waiting)
             plugin.scope.launch { plugin.core.onDisconnect(conn) }
@@ -95,7 +101,7 @@ class PaperDialogGate(
         val player = PlayerId(uuid)
         when (event.identifier) {
             RESEND -> plugin.scope.launch {
-                if (plugin.platform.waiting[uuid] === waiting) plugin.core.resend(player)
+                if (plugin.platform.waiting[uuid] === waiting) plugin.core.resend(player, connection)
             }
             CANCEL -> waiting.outcome.complete(plugin.messages.render(null, "auth.denied"))
             SUBMIT -> {
@@ -104,7 +110,7 @@ class PaperDialogGate(
                 plugin.scope.launch {
                     if (plugin.platform.waiting[uuid] !== waiting) return@launch
                     // A wrong code leaves the dialog open; the title says why.
-                    when (plugin.core.submitCode(player, code)) {
+                    when (plugin.core.submitCode(player, code, connection)) {
                         CodeResult.INVALID -> notice(connection, "waiting.code-invalid")
                         CodeResult.RATE_LIMITED -> notice(connection, "waiting.code-limited")
                         else -> Unit

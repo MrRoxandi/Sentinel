@@ -55,7 +55,7 @@ class SetupRecipesTest {
         val roles = RolesConfigLoader(dir).load()
         assertTrue(roles.ok, roles.problems.toString())
         assertEquals(RolesConfig(), roles.config)
-        val findings = Doctor.common(config, bots, mapOf("telegram" to ChannelStatus.READY), null, DeploymentMode.READY)
+        val findings = Doctor.common(config, bots, mapOf("telegram" to ChannelStatus.READY), true, DeploymentMode.READY)
         assertTrue(findings.all { it.severity == Severity.OK }, findings.toString())
     }
 }

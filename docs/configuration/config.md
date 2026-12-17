@@ -40,6 +40,22 @@ reloading can show new values while startup services still use old settings.
 Changing a preset follows the same rule for each affected field. Verify with
 [doctor and a fresh login](../administration/runbooks.md#doctor-baseline).
 
+The command reports changed live sections and pending restart paths separately. `—` means
+no live section changed. A mixed edit can list `authentication` as applied and
+`authentication.waiting-server` as pending: for example, the new challenge timeout applies
+to future challenges while the old waiting backend stays active. The same split applies to
+`security.rate-limits.prompt-cooldown` (live) and the three token buckets (restart).
+`channels.order` also waits if it would omit a channel still disabled at runtime.
+
+Debug, client locale selection, other authentication and security policies, sessions,
+linking, audit retention, channel order and capability, and access rules are read live.
+Preset defaults are classified after expansion. Velocity validates both files before applying
+either; an existing role-sync sleep finishes before the next interval takes effect.
+Paper ignores `roles.yml`. Invalid input leaves the last successful configuration and restart
+list intact. Changes to messenger and language files are detected by content, including
+comments. Restart to pick up environment or external database file changes. Run
+`/sentinel doctor` to see the last successful reload's pending paths.
+
 ## General
 
 | Key | Default | Meaning |

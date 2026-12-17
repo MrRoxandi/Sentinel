@@ -38,7 +38,9 @@ class PaperGateListener(private val plugin: SentinelPaperPlugin) : Listener {
         if (!config.authentication.enabled) return
         val player = event.player
         val platform = plugin.platform
-        if (platform.acceptDialog(player) { player.connection.address }) return
+        synchronized(plugin.core.connections) {
+            if (platform.acceptDialog(player) { player.connection.address }) return
+        }
         val conn = ConnectionInfo(
             connectionId = UUID.randomUUID(),
             playerId = PlayerId(player.uniqueId),
@@ -48,6 +50,7 @@ class PaperGateListener(private val plugin: SentinelPaperPlugin) : Listener {
             clientBrand = null,
             clientLocale = player.locale().language,
         )
+        plugin.core.track(player, conn)
         val primary = plugin.core.integrations().isNotEmpty()
         val entry = platform.world.join(conn, player, pending = !primary)
         plugin.scope.launch {
@@ -81,7 +84,7 @@ class PaperGateListener(private val plugin: SentinelPaperPlugin) : Listener {
     @EventHandler
     fun onQuit(event: PlayerQuitEvent) {
         val conn = plugin.platform.world.quit(event.player.uniqueId, event.player) ?: return
-        plugin.scope.launch { plugin.core.onDisconnect(conn) }
+        plugin.core.onDisconnect(conn)
     }
 
     @EventHandler

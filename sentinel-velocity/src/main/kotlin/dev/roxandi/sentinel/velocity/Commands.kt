@@ -15,7 +15,7 @@ import dev.roxandi.sentinel.api.channel.LinkingFlow
 import dev.roxandi.sentinel.core.CodeResult
 import dev.roxandi.sentinel.core.SentinelCore
 import dev.roxandi.sentinel.core.locale.Messages
-import dev.roxandi.sentinel.core.doctor.Severity
+import dev.roxandi.sentinel.core.doctor.Doctor
 import dev.roxandi.sentinel.core.model.PlayerId
 import dev.roxandi.sentinel.core.port.AccountsPort
 import dev.roxandi.sentinel.core.port.BanRecord
@@ -46,7 +46,7 @@ class LinkCommand(private val plugin: SentinelVelocityPlugin) : SimpleCommand {
                 if (!plugin.core.canManageLinks(PlayerId(player.uniqueId))) {
                     plugin.send(source, "waiting.command-blocked")
                 } else if (requestedChannel != null && plugin.core.channels.get(requestedChannel)?.linking is LinkingFlow.InGameSetup) {
-                    val result = plugin.core.setupChannel(PlayerId(player.uniqueId), player.username, "Minecraft", requestedChannel) {
+                    val result = plugin.core.setupChannel(PlayerId(player.uniqueId), player.username, "Minecraft", requestedChannel, player) {
                         player.sendMessage(it)
                     }
                     when (result) {
@@ -140,7 +140,7 @@ class TwoFactorCommand(private val plugin: SentinelVelocityPlugin) : SimpleComma
                         if (code == null) {
                             plugin.send(source, "command.invalid-usage", mapOf("usage" to plugin.plain(source, "command.usage.code")))
                         } else {
-                            when (plugin.core.submitCode(PlayerId(player.uniqueId), code)) {
+                            when (plugin.core.submitCode(PlayerId(player.uniqueId), code, player)) {
                                 CodeResult.ACCEPTED -> plugin.send(source, "waiting.code-accepted")
                                 CodeResult.INVALID -> plugin.send(source, "waiting.code-invalid")
                                 CodeResult.RATE_LIMITED -> plugin.send(source, "waiting.code-limited")
@@ -172,7 +172,7 @@ class TwoFactorCommand(private val plugin: SentinelVelocityPlugin) : SimpleComma
                     }
 
                     "history" -> history(source, player)
-                    "resend" -> when (val result = plugin.core.resend(PlayerId(player.uniqueId))) {
+                    "resend" -> when (val result = plugin.core.resend(PlayerId(player.uniqueId), player)) {
                         dev.roxandi.sentinel.core.ResendResult.Sent -> plugin.send(source, "waiting.resend")
                         is dev.roxandi.sentinel.core.ResendResult.Cooldown -> plugin.send(
                             source,
@@ -255,7 +255,7 @@ class AdminCommand(private val plugin: SentinelVelocityPlugin) : SimpleCommand {
         plugin.scope.launch {
             runCatching {
                 when (sub) {
-                    "reload" -> reload(source)
+                    "reload" -> plugin.reload().report { key, values -> plugin.send(source, key, values) }
                     "debug" -> {
                         Log.debugEnabled = args.getOrNull(1)?.let { it.equals("on", true) } ?: !Log.debugEnabled
                         plugin.send(source, if (Log.debugEnabled) "admin.debug-on" else "admin.debug-off")
@@ -275,17 +275,9 @@ class AdminCommand(private val plugin: SentinelVelocityPlugin) : SimpleCommand {
                     "stolen" -> stolen(source, args.getOrNull(1))
                     "bypass" -> bypass(source, args)
                     "doctor" -> {
-                        val findings = plugin.diagnose()
-                        plugin.send(source, "doctor.header")
-                        findings.forEach { plugin.send(source, "doctor.${it.key}", it.placeholders) }
-                        plugin.send(
-                            source,
-                            "doctor.summary",
-                            mapOf(
-                                "errors" to findings.count { it.severity == Severity.ERROR }.toString(),
-                                "warnings" to findings.count { it.severity == Severity.WARN }.toString(),
-                            ),
-                        )
+                        Doctor.report(plugin.diagnose(), args.getOrNull(1) == "export") { key, values ->
+                            plugin.send(source, key, values)
+                        }
                     }
                     else -> plugin.send(source, "command.unknown-subcommand", mapOf("input" to sub))
                 }
@@ -298,22 +290,6 @@ class AdminCommand(private val plugin: SentinelVelocityPlugin) : SimpleCommand {
         source !is Player ||
             source.hasPermission("sentinel.admin.$sub") ||
             source.hasPermission("sentinel.admin")
-
-    private suspend fun reload(source: CommandSource) {
-        val problems = plugin.reload()
-        if (problems == null) {
-            plugin.send(source, "command.reload.done", mapOf("applied" to "config.yml"))
-        } else {
-            plugin.send(source, "command.reload.failed")
-            problems.forEach { problem ->
-                plugin.send(
-                    source,
-                    "command.reload.problem",
-                    mapOf("path" to problem.path, "problem" to problem.message),
-                )
-            }
-        }
-    }
 
     private fun status(source: CommandSource) {
         plugin.send(

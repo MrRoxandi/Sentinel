@@ -9,6 +9,7 @@ import dev.roxandi.sentinel.core.locale.Messages
 import dev.roxandi.sentinel.core.model.Challenge
 import dev.roxandi.sentinel.core.model.ConnectionInfo
 import dev.roxandi.sentinel.core.platform.PlatformGate
+import dev.roxandi.sentinel.core.platform.Connections
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import net.kyori.adventure.text.Component
@@ -29,12 +30,19 @@ class VelocityPlatform(
     private val limbo: VirtualLimbo? = null,
 ) : PlatformGate {
 
-    /** Connection currently held, per player. */
-    private val held = ConcurrentHashMap<UUID, UUID>()
+    override val connections = Connections()
+    private val held = ConcurrentHashMap.newKeySet<UUID>()
+
+    override fun forget(conn: ConnectionInfo) {
+        held.remove(conn.connectionId)
+    }
 
     override suspend fun hold(challenge: Challenge) {
         val player = player(challenge.connection) ?: return
-        held[player.uniqueId] = challenge.connection.connectionId
+        synchronized(connections) {
+            if (!connections.active(challenge.connection)) return
+            held.add(challenge.connection.connectionId)
+        }
         if (limbo != null) return limbo.hold(player)
         if (waitingServer == null) {
             logger.warn(
@@ -61,7 +69,7 @@ class VelocityPlatform(
     override suspend fun release(conn: ConnectionInfo) {
         // Also called when a login is allowed outright; a second connection request would
         // then race the one Velocity is already making.
-        if (!held.remove(conn.playerId.value, conn.connectionId)) return
+        if (!held.remove(conn.connectionId)) return
         val player = player(conn) ?: return
         val target = conn.targetServer?.let { proxy.getServer(it).orElse(null) } ?: return
         if (limbo?.release(player, target) != true) player.createConnectionRequest(target).connect()
@@ -77,5 +85,7 @@ class VelocityPlatform(
     }
 
     private fun player(conn: ConnectionInfo): Player? =
-        proxy.getPlayer(conn.playerId.value).orElse(null)
+        proxy.getPlayer(conn.playerId.value).orElse(null)?.takeIf {
+            connections.get(it.uniqueId, it)?.connectionId == conn.connectionId
+        }
 }

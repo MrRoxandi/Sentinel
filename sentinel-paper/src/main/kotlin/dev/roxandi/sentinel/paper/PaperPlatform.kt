@@ -12,19 +12,28 @@ import dev.roxandi.sentinel.core.model.Challenge
 import dev.roxandi.sentinel.core.model.ConnectionInfo
 import dev.roxandi.sentinel.core.platform.PlatformGate
 import java.net.SocketAddress
+import dev.roxandi.sentinel.core.platform.Connections
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
 import net.kyori.adventure.text.Component
 import org.bukkit.entity.Player
-import org.bukkit.plugin.java.JavaPlugin
 
 class PaperPlatform(
-    private val plugin: JavaPlugin,
+    private val plugin: SentinelPaperPlugin,
     private val messages: Messages,
 ) : PlatformGate {
     internal val world = WorldConnections<Player>()
+
+    override val connections = Connections()
+
+    override fun forget(conn: ConnectionInfo) {
+        dialog(conn)?.let {
+            waiting.remove(conn.playerId.value, it)
+            it.outcome.complete(messages.render(conn.clientLocale, "auth.unavailable"))
+        }
+    }
 
     /** Keep dialog-only API types out of classes loaded on older Paper. */
     class Waiting(val conn: ConnectionInfo, val socket: SocketAddress, val show: (Challenge) -> Unit) {
@@ -40,6 +49,8 @@ class PaperPlatform(
                 return@computeIfPresent dialog
             }
             // Publish the world owner before a concurrent revocation can lose the dialog.
+            if (!connections.active(dialog.conn)) return@computeIfPresent dialog
+            plugin.core.track(player, dialog.conn)
             world.join(dialog.conn, player, pending = false).release()
             accepted = true
             null

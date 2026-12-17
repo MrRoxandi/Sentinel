@@ -117,7 +117,7 @@ sealed interface AuthState {
     data class Checking(val conn: ConnectionInfo) : AuthState
     data class Challenged(val challenge: Challenge) : AuthState
     data class Granting(val challenge: Challenge, val trust: Boolean) : AuthState
-    data class Verified(val conn: ConnectionInfo, val since: Instant) : AuthState
+    data class Verified(val conn: ConnectionInfo, val since: Instant, val completedTwoFactor: Boolean = false) : AuthState
     data class Closed(val reason: CloseReason) : AuthState
 }
 ```
@@ -136,6 +136,13 @@ sealed interface AuthState {
 | `Challenged` | deny or ban | `Closed` | kick, persist ban, close cards, audit |
 | any | decision with a stale challenge id | unchanged | ignore |
 | any | disconnect | `Idle` | close cards, unload the actor |
+
+`Verified` means admitted by Sentinel. Only `Granted` sets `completedTwoFactor`; exemptions,
+bypasses, fail-open decisions and reused sessions do not. Platform bindings associate the
+player object with a connection UUID. Replacing a generation cancels its gate, code wait
+and pending actor effects. Platform callbacks recheck ownership before acting; audit,
+revocation and prompt cleanup survive replacement. Player and network token buckets are
+checked and charged together, without holding the lock during I/O.
 
 Every account row carries an `epoch`. Revoking sessions increments it, which invalidates
 all sessions and any grant that is in flight, without deleting rows in a race.
@@ -362,7 +369,8 @@ The full syntax, semantics and the open review points are in
   decides whether a link counts as 2FA for `required-for`.
 - `/sentinel doctor` runs the shared checks of `core.doctor.Doctor` (database round trip,
   tokens, channel states, risky policies) plus the platform's own (where players wait,
-  forwarding, login dialog, primary auth) and prints each as OK, WARN or ERROR.
+  forwarding, login dialog, primary auth) and prints each with a stable `SEN_` code and
+  severity. `doctor export` only includes codes, severity and numeric outcome/timeout fields.
 - The account locale is stored by `/2fa lang`; messages fall back to the client locale
   when `localization.use-client-locale` is true.
 
@@ -376,7 +384,7 @@ block a login. See [linked-roles.md](../features/linked-roles.md).
 
 ## Metrics
 
-`Metrics` counts challenges, decisions, grants, prompt delivery time and the time to confirm,
+`Metrics` counts challenges, decisions, timeout stages, grants, prompt delivery time and the time to confirm,
 plus the number of tracked player actors. `metrics.enabled` starts a small Prometheus
 endpoint on the configured loopback address. No player labels are exported. See
 [metrics.md](../features/metrics.md).
@@ -440,6 +448,10 @@ reload never changes the running behaviour:
 Defaults come from the data classes, or from `Presets.base(name)` when `config.yml` names a
 `preset`; a key in the file always wins. `config.reference.yml` is rewritten on each start
 and never read.
+
+`ConfigLoader.reload` validates the requested files, preserves startup-bound values in the
+active snapshot and reports pending paths. The adapters and doctor read the same snapshot.
+See [reload semantics](../configuration/config.md#what-a-reload-applies).
 
 Messages are selected by the account locale, then the player's client locale, then
 `localization.default-locale`. A translation may be partial: missing keys fall back to

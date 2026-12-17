@@ -85,6 +85,8 @@ import kotlinx.coroutines.CompletableDeferred
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.event.ClickEvent
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -163,7 +165,7 @@ class SentinelCore(
         mode = { mode(cfg = it) },
         bypassed = { player -> bypasses[player]?.isAfter(clock.instant()) == true },
     )
-    private val promptService = PromptService(channels, links, prompts, configProvider, clock) { player ->
+    private val promptService = PromptService(channels, links, prompts, configProvider, clock, metrics) { player ->
         accounts.get(player)?.locale
     }
     private val linkService = LinkService(accounts, links, linkCodes, recoveryCodes, configProvider, clock)
@@ -175,7 +177,8 @@ class SentinelCore(
     private val secondPrompts = ConcurrentHashMap<ChallengeId, DeliveryRef>()
     private val integrations = ConcurrentHashMap<String, AuthIntegration>()
     private var cluster: ClusterCoordinator? = null
-    private val pendingCodes = ConcurrentHashMap<PlayerId, CompletableDeferred<String>>()
+    private val pendingCodes = ConcurrentHashMap<UUID, CompletableDeferred<String>>()
+    val connections get() = platform.connections
     private val playerLimiter: RateLimiter<PlayerId>
     private val networkLimiter: RateLimiter<String>
     private val accountLimiter: RateLimiter<ChannelAccount>
@@ -205,6 +208,7 @@ class SentinelCore(
             }
 
         override fun isVerified(player: UUID): Boolean = this@SentinelCore.isVerified(PlayerId(player))
+        override fun completedTwoFactor(player: UUID): Boolean = this@SentinelCore.completedTwoFactor(PlayerId(player))
 
         override suspend fun revokeSessions(player: UUID, actor: String) {
             this@SentinelCore.revoke(PlayerId(player), actor)
@@ -247,6 +251,7 @@ class SentinelCore(
     private suspend fun startChannel(channel: AuthChannel, directory: Path) {
         val started = runCatching {
             withTimeoutOrNull(CHANNEL_START_TIMEOUT_MS) { channel.start(contextFor(directory)) }
+                .also { if (it == null) metrics.inc("sentinel_timeouts_channel_total") }
         }.warnOnFailure { "Channel ${channel.id} failed to start" }.getOrNull() != null
         channels.started(channel.id, started)
         if (!started) Log.warn("Channel ${channel.id} failed or timed out; check credentials and connectivity")
@@ -319,7 +324,12 @@ class SentinelCore(
         return runCatching { integration.changePassword(player.value, current, new) }.getOrDefault(false)
     }
 
-    fun isVerified(player: PlayerId): Boolean = actors.get(player)?.state?.value is AuthState.Verified
+    private fun admitted(player: PlayerId) = (actors.get(player)?.state?.value as? AuthState.Verified)
+        ?.takeIf { connections.active(it.conn) }
+
+    fun isVerified(player: PlayerId): Boolean = admitted(player) != null
+
+    fun completedTwoFactor(player: PlayerId): Boolean = admitted(player)?.completedTwoFactor == true
 
     fun isVerified(conn: ConnectionInfo): Boolean =
         (actors.get(conn.playerId)?.state?.value as? AuthState.Verified)?.conn?.connectionId == conn.connectionId
@@ -328,55 +338,71 @@ class SentinelCore(
 
     /** The shared `/sentinel doctor` checks, including a live database round trip. */
     suspend fun diagnose(messengers: dev.roxandi.sentinel.core.config.MessengersConfig): List<dev.roxandi.sentinel.core.doctor.Finding> {
-        val databaseError = runCatching { accounts.findByName("\u0000doctor") }
-            .exceptionOrNull()
-            ?.let { it.message ?: it::class.simpleName ?: "error" }
+        val ready = runCatching { accounts.findByName("sentinel_doctor") }.isSuccess
         val statuses = statuses()
-        return dev.roxandi.sentinel.core.doctor.Doctor.common(configProvider(), messengers, statuses, databaseError, mode(statuses))
+        return dev.roxandi.sentinel.core.doctor.Doctor.common(
+            configProvider(), messengers, statuses, ready, mode(statuses), cluster?.isLeader?.value, geo != null,
+        )
     }
 
     fun channelStatuses(): Map<String, String> =
         statuses().mapValues { it.value.name }
 
+    fun track(owner: Any, conn: ConnectionInfo, configuring: Boolean = false) = synchronized(connections) {
+        val previous = connections.put(owner, conn, configuring)
+        if (previous != null && previous.connectionId != conn.connectionId) retire(previous)
+    }
+
     suspend fun gate(conn: ConnectionInfo, cfg: SentinelConfig = configProvider()): GateResult {
-        val existing = gates[conn.connectionId]
-        if (existing != null) return existing.await()
-        val deferred = scope.async { runGate(conn, cfg) }
-        val prior = gates.putIfAbsent(conn.connectionId, deferred)
-        if (prior != null) {
-            deferred.cancel()
-            return prior.await()
+        val task = synchronized(connections) {
+            if (!connections.active(conn)) return GateResult.DENY
+            val current = actors.get(conn.playerId)?.state?.value
+            if (current?.connection()?.connectionId == conn.connectionId) {
+                when (current) {
+                    is AuthState.Verified -> return GateResult.ALLOW
+                    is AuthState.Challenged, is AuthState.AwaitingApproval, is AuthState.Granting -> return GateResult.HELD
+                    else -> Unit
+                }
+            }
+            gates[conn.connectionId] ?: scope.async(start = CoroutineStart.LAZY) { runGate(conn, cfg) }.also { job ->
+                gates[conn.connectionId] = job
+                job.invokeOnCompletion { gates.remove(conn.connectionId, job) }
+            }
         }
         return try {
-            deferred.await()
-        } finally {
-            gates.remove(conn.connectionId, deferred)
+            task.await().takeIf { connections.active(conn) } ?: GateResult.DENY
+        } catch (e: CancellationException) {
+            if (connections.active(conn)) throw e
+            GateResult.DENY
         }
     }
 
     private suspend fun runGate(conn: ConnectionInfo, cfg: SentinelConfig): GateResult {
         val network = Networks.of(conn.address, cfg.sessions.ipv4Prefix, cfg.sessions.ipv6Prefix)
-        if (!playerLimiter.hasTokens(listOf(conn.playerId)) || !networkLimiter.hasTokens(listOf(network))) {
+        val allowed = synchronized(playerLimiter) {
+            playerLimiter.hasTokens(listOf(conn.playerId)) && networkLimiter.tryAcquire(network) && playerLimiter.tryAcquire(conn.playerId)
+        }
+        if (!allowed) {
             val locale = accounts.get(conn.playerId)?.locale
             Log.info("Rate limit: ${conn.username} was refused")
             platform.kick(conn, messages.render(locale, "auth.rate-limited"))
             return GateResult.DENY
         }
-        playerLimiter.consume(listOf(conn.playerId))
-        networkLimiter.consume(listOf(network))
-
         val actor = actors.actorFor(conn.playerId)
-        actor.offer(AuthEvent.Connect(conn))
+        synchronized(connections) {
+            if (!connections.active(conn)) return GateResult.DENY
+            actor.offer(AuthEvent.Connect(conn))
+        }
         try {
             val verdict = inspector.inspect(conn, cfg)
             Log.debug("gate") { "${conn.username} server=${conn.targetServer} verdict=${verdict::class.simpleName}" }
             actor.offer(AuthEvent.Checked(conn, verdict))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.error("Login check for ${conn.username} failed; failure-policy.storage applies", e)
             actor.offer(AuthEvent.CheckFailed(conn, e))
         }
-        // Wait until the actor has processed Connect, then for a terminal state.
-        withTimeoutOrNull(5_000) { actor.state.first { it !is AuthState.Idle } }
         val timeout = policies().challengeTimeout.plusSeconds(5)
         val state = withTimeoutOrNull(timeout.toMillis()) {
             actor.state.first { current ->
@@ -384,21 +410,31 @@ class SentinelCore(
                     is AuthState.Verified -> current.conn.connectionId == conn.connectionId
                     is AuthState.Closed -> current.connectionId == conn.connectionId
                     is AuthState.Challenged -> current.challenge.connection.connectionId == conn.connectionId
-                    is AuthState.Idle -> true
+                    is AuthState.AwaitingApproval, is AuthState.Granting -> current.connection()?.connectionId == conn.connectionId
                     else -> false
                 }
             }
-        } ?: return GateResult.DENY
+        } ?: run {
+            metrics.inc("sentinel_timeouts_gate_total")
+            return GateResult.DENY
+        }
 
         return when (state) {
             is AuthState.Verified -> GateResult.ALLOW
-            is AuthState.Challenged -> GateResult.HELD
+            is AuthState.Challenged, is AuthState.AwaitingApproval, is AuthState.Granting -> GateResult.HELD
             is AuthState.Closed -> GateResult.DENY
             else -> GateResult.DENY
         }
     }
 
-    suspend fun onDisconnect(conn: ConnectionInfo) {
+    fun onDisconnect(conn: ConnectionInfo) = synchronized(connections) {
+        if (connections.remove(conn)) retire(conn)
+    }
+
+    private fun retire(conn: ConnectionInfo) {
+        gates.remove(conn.connectionId)?.cancel()
+        pendingCodes.remove(conn.connectionId)?.cancel()
+        platform.forget(conn)
         actors.get(conn.playerId)?.offer(AuthEvent.Disconnect(conn.connectionId))
     }
 
@@ -407,9 +443,11 @@ class SentinelCore(
         events.tryEmit(SentinelEvent.SessionsRevoked(player.value, actor))
     }
 
-    suspend fun resend(player: PlayerId): ResendResult {
+    suspend fun resend(player: PlayerId, owner: Any): ResendResult {
         val state = actors.get(player)?.state?.value as? AuthState.Challenged
             ?: return ResendResult.NoChallenge
+        val conn = state.challenge.connection
+        if (connections.get(player.value, owner)?.connectionId != conn.connectionId) return ResendResult.NoChallenge
         return promptService.resend(state.challenge)
     }
 
@@ -487,13 +525,16 @@ class SentinelCore(
         name: String,
         serverName: String,
         channel: ChannelId,
+        owner: Any,
         show: (Component) -> Unit,
     ): LinkResult? {
+        val conn = connections.get(player.value, owner) ?: return null
         val flow = channels.ready(channel)?.linking as? LinkingFlow.InGameSetup ?: return null
         if (!canManageLinks(player)) return null
         // Checked first: running the setup would replace the secret of the existing link.
         if (links.exists(player, channel)) return LinkResult.AlreadyLinked(player.value)
         val locale = accounts.get(player)?.locale
+        if (!connections.active(conn)) return null
         val scope = object : InGameSetupScope {
             override val playerId = player.value
             override val playerName = name
@@ -509,28 +550,35 @@ class SentinelCore(
             override suspend fun askCode(question: String): String? {
                 show(if (question.isEmpty()) messages.render(locale, "link.setup-code") else Component.text(question))
                 val answer = CompletableDeferred<String>()
-                pendingCodes.put(player, answer)?.cancel()
+                synchronized(connections) {
+                    if (!connections.active(conn)) return null
+                    pendingCodes.put(conn.connectionId, answer)?.cancel()
+                }
                 return try {
                     withTimeoutOrNull(configProvider().linking.codeTtl.toMillis()) { answer.await() }
+                        .also { if (it == null) metrics.inc("sentinel_timeouts_setup_total") }
                 } finally {
-                    pendingCodes.remove(player, answer)
+                    pendingCodes.remove(conn.connectionId, answer)
                 }
             }
         }
         val account = flow.setup(scope) ?: return null
+        if (!connections.active(conn)) return null
         val result = linkService.linkPlayer(player, account, name)
         if (result is LinkResult.Linked) events.tryEmit(SentinelEvent.Linked(player.value, channel))
         return result
     }
 
     /** A code typed in game: it answers a running setup, otherwise the pending login. */
-    suspend fun submitCode(player: PlayerId, code: String): CodeResult {
-        pendingCodes.remove(player)?.let {
+    suspend fun submitCode(player: PlayerId, code: String, owner: Any): CodeResult {
+        val conn = connections.get(player.value, owner) ?: return CodeResult.NO_CHALLENGE
+        pendingCodes.remove(conn.connectionId)?.let {
             it.complete(code)
             return CodeResult.SETUP
         }
         val challenge = (actors.get(player)?.state?.value as? AuthState.Challenged)?.challenge
             ?: return CodeResult.NO_CHALLENGE
+        if (challenge.connection.connectionId != conn.connectionId) return CodeResult.NO_CHALLENGE
         for (link in links.forPlayer(player)) {
             val channel = channels.ready(link.channel) ?: continue
             if (Capability.CODE_VERIFICATION !in channel.capabilities) continue
@@ -641,7 +689,7 @@ class SentinelCore(
         }
 
         is Effect.Hold -> {
-            platform.hold(effect.challenge)
+            if (connections.active(effect.challenge.connection)) platform.hold(effect.challenge)
             null
         }
 
@@ -659,6 +707,7 @@ class SentinelCore(
         }
 
         is Effect.SendPrompts -> {
+            if (!connections.active(effect.challenge.connection)) return null
             metrics.inc("sentinel_challenges_total")
             val started = System.nanoTime()
             val report = promptService.send(effect.challenge) {
@@ -687,17 +736,14 @@ class SentinelCore(
         }
 
         is Effect.ScheduleTimeout -> {
-            val actor = actors.get(player) ?: return null
-            scope.launch {
-                delay(effect.challenge.expiresAt.toEpochMilli() - clock.millis())
-                actor.offer(AuthEvent.Timeout(effect.challenge.id))
-            }
-            null
+            delay(effect.challenge.expiresAt.toEpochMilli() - clock.millis())
+            AuthEvent.Timeout(effect.challenge.id)
         }
 
         is Effect.GrantSession -> {
             val cfg = configProvider()
             val conn = effect.challenge.connection
+            if (!connections.active(conn)) return null
             val network = if (cfg.sessions.bindToNetwork) {
                 Networks.of(conn.address, cfg.sessions.ipv4Prefix, cfg.sessions.ipv6Prefix)
             } else {
@@ -715,6 +761,7 @@ class SentinelCore(
                 country = effect.challenge.country,
                 address = Networks.display(conn.address),
             )
+            if (!connections.active(conn)) return null
             if (granted != null) {
                 metrics.inc("sentinel_sessions_granted_total")
                 metrics.observe(
@@ -801,6 +848,7 @@ class SentinelCore(
         is Effect.RequestSecondApproval -> {
             val cfg = configProvider()
             val conn = effect.challenge.connection
+            if (!connections.active(conn)) return null
             val locale = accounts.get(player)?.locale
                 ?: conn.clientLocale.takeIf { cfg.localization.useClientLocale }
                 ?: cfg.localization.defaultLocale
@@ -847,6 +895,7 @@ class SentinelCore(
         }
 
         is Effect.Audit -> {
+            if (effect.action == "login.timeout") metrics.inc("sentinel_timeouts_${effect.details.getValue("stage")}_total")
             auditAction(player, "system", effect.action, effect.details)
             null
         }
@@ -858,7 +907,10 @@ class SentinelCore(
         scope.launch {
             val linkedToPlayer = links.findByExternal(from.channel, from.id).any { it.player == owner }
             if (linkedToPlayer) return@launch
-            actors.actorFor(owner).offer(AuthEvent.SecondDecisionMade(challengeId, from, decision))
+            val actor = actors.get(owner) ?: return@launch
+            val state = actor.state.value as? AuthState.AwaitingApproval ?: return@launch
+            if (state.challenge.id != challengeId || !connections.active(state.challenge.connection)) return@launch
+            actor.offer(AuthEvent.SecondDecisionMade(challengeId, from, decision))
         }
     }
 
@@ -870,8 +922,11 @@ class SentinelCore(
                 Log.warn("Ignored $decision from ${from.channel}:${from.id}, which is not linked to that player")
                 return@launch
             }
+            val actor = actors.get(owner) ?: return@launch
+            val state = actor.state.value as? AuthState.Challenged ?: return@launch
+            if (state.challenge.id != challengeId || !connections.active(state.challenge.connection)) return@launch
             Log.debug("decision") { "challenge=$challengeId channel=${from.channel} decision=$decision" }
-            actors.actorFor(owner).offer(AuthEvent.DecisionMade(challengeId, from, decision))
+            actor.offer(AuthEvent.DecisionMade(challengeId, from, decision))
         }
     }
 

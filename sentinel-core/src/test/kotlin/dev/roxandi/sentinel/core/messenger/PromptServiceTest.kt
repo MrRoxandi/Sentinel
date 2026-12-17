@@ -76,6 +76,18 @@ class PromptServiceTest {
     }
 
     @Test
+    fun `delivery timeout is counted separately from a normal failure`() = runTest {
+        val metrics = dev.roxandi.sentinel.core.metrics.Metrics()
+        val sender = PromptService(registry, links, journal, { SentinelConfig() }, Clock.fixed(now, ZoneOffset.UTC), metrics)
+        registry.register(FakeChannel(ChannelId.TELEGRAM, slow = true))
+        registry.register(FakeChannel(ChannelId.DISCORD, failures = 5))
+        links.add(ChannelId.TELEGRAM)
+        links.add(ChannelId.DISCORD)
+        assertFalse(sender.send(challenge).reachable)
+        assertEquals(1L, metrics.count("sentinel_timeouts_delivery_total"))
+    }
+
+    @Test
     fun `a failing call is retried until it goes through`() = runTest {
         val flaky = FakeChannel(ChannelId.TELEGRAM, failures = 2)
         registry.register(flaky)
@@ -250,7 +262,7 @@ class PromptServiceTest {
         assertEquals(2, channel.closed.size)
     }
 
-    private open class FakeChannel(override val id: ChannelId, private val failures: Int = 0) : AuthChannel {
+    private open class FakeChannel(override val id: ChannelId, private val failures: Int = 0, val slow: Boolean = false) : AuthChannel {
         var calls = 0
         var blockClose = false
         val closed = mutableListOf<Pair<DeliveryRef, PromptOutcome>>()
@@ -262,6 +274,7 @@ class PromptServiceTest {
 
         override suspend fun deliverCard(to: ChannelAccount, prompt: LoginPrompt): DeliveryResult {
             calls++
+            if (slow) awaitCancellation()
             if (calls <= failures) return DeliveryResult.Temporary()
             return DeliveryResult.Accepted(DeliveryRef("msg-$calls"))
         }

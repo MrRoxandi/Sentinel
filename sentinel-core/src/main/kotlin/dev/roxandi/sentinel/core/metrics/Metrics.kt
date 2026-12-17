@@ -22,6 +22,8 @@ class Metrics {
         counters.getOrPut(name) { LongAdder() }.increment()
     }
 
+    fun count(name: String): Long = counters[name]?.sum() ?: 0
+
     fun observe(name: String, millis: Long) {
         sums.getOrPut(name) { DoubleAdder() }.add(millis.toDouble())
         counts.getOrPut(name) { LongAdder() }.increment()

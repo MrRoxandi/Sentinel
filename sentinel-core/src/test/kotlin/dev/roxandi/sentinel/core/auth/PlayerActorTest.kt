@@ -22,6 +22,8 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -46,6 +48,33 @@ class PlayerActorTest {
         username = "Roxandi",
         address = InetAddress.getByName("203.0.113.7"),
     )
+
+    @Test
+    fun `reconnect cancels suspended effects but closes old prompts`() = runTest {
+        var delivered = false
+        val runner = object : EffectRunner {
+            var closed = false
+            override suspend fun run(player: PlayerId, effect: Effect): AuthEvent? {
+                if (effect is Effect.Hold) {
+                    delay(1000)
+                    delivered = true
+                }
+                if (effect is Effect.ClosePrompts) closed = true
+                return null
+            }
+        }
+        val actor = PlayerActor(player, backgroundScope, reducer, runner)
+        val first = conn()
+        actor.offer(AuthEvent.Connect(first))
+        actor.offer(AuthEvent.Checked(first, CheckVerdict.ChallengeNeeded(0, setOf("discord"))))
+        runCurrent()
+        val second = conn()
+        actor.offer(AuthEvent.Connect(second))
+        actor.offer(AuthEvent.Disconnect(first.connectionId))
+        delay(1500)
+        assertEquals(AuthState.Checking(second), actor.state.value)
+        assertTrue(runner.closed && !delivered)
+    }
 
     @Test
     fun `a decision after a disconnect is ignored`() = runTest {
@@ -102,6 +131,7 @@ class PlayerActorTest {
                 SentinelEvent.LoginApproved(player.value, account.channel),
                 runner.effects.filterIsInstance<Effect.Publish>().single().event,
             )
+            assertTrue((actor.state.value as AuthState.Verified).completedTwoFactor)
             assertTrue(runner.effects.any { it is Effect.GrantSession })
         } finally {
             actor.close()

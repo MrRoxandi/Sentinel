@@ -81,7 +81,7 @@ class AuthReducerTest {
     fun `not required releases the player`() {
         val c = conn()
         val result = reducer.reduce(AuthState.Checking(c), AuthEvent.Checked(c, CheckVerdict.NotRequired))
-        assertEquals(AuthState.Verified::class, result.state::class)
+        assertEquals(false, (result.state as AuthState.Verified).completedTwoFactor)
         assertEquals(listOf<Effect>(Effect.Release(c)), result.effects)
     }
 
@@ -89,7 +89,7 @@ class AuthReducerTest {
     fun `a bypass releases the player without a session and audits it`() {
         val c = conn()
         val result = reducer.reduce(AuthState.Checking(c), AuthEvent.Checked(c, CheckVerdict.Bypassed))
-        assertEquals(AuthState.Verified::class, result.state::class)
+        assertEquals(false, (result.state as AuthState.Verified).completedTwoFactor)
         assertTrue(result.effects.contains(Effect.Release(c)))
         assertTrue(result.effects.none { it is Effect.GrantSession })
         assertTrue(result.effects.any { it is Effect.Audit && it.action == "login.bypass" })
@@ -101,6 +101,7 @@ class AuthReducerTest {
         val c = conn()
         val id = UUID.randomUUID()
         val result = reducer.reduce(AuthState.Checking(c), AuthEvent.Checked(c, CheckVerdict.ValidSession(id, "203.0.113.0/24")))
+        assertEquals(false, (result.state as AuthState.Verified).completedTwoFactor)
         assertTrue(result.effects.contains(Effect.Release(c)))
         assertTrue(result.effects.contains(Effect.TouchSession(id, Networks.display(c.address))))
         assertTrue(result.effects.any { it is Effect.Audit && it.action == "login.session" })

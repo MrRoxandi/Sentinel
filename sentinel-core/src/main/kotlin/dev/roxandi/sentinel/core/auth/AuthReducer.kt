@@ -269,7 +269,7 @@ class AuthReducer(
         val granting = state as? AuthState.Granting ?: return Transition(state)
         if (granting.challenge.id != event.challengeId) return Transition(state)
         return Transition(
-            AuthState.Verified(granting.challenge.connection, clock.instant()),
+            AuthState.Verified(granting.challenge.connection, clock.instant(), completedTwoFactor = true),
             listOf(
                 Effect.Release(granting.challenge.connection),
                 Effect.Publish(
@@ -300,7 +300,10 @@ class AuthReducer(
 
         val policies = policies()
         return when (policies.messengerFailure) {
-            FailurePolicy.ALLOW -> verified(challenge.connection)
+            FailurePolicy.ALLOW -> Transition(
+                AuthState.Verified(challenge.connection, clock.instant()),
+                listOf(Effect.Release(challenge.connection), Effect.ClosePrompts(challenge.id, PromptOutcome.CANCELLED)),
+            )
             FailurePolicy.SESSION_ONLY -> close(
                 conn = challenge.connection,
                 reason = CloseReason.UNAVAILABLE,
@@ -335,7 +338,12 @@ class AuthReducer(
                 add(Effect.CloseSecondApproval(challenge.id, PromptOutcome.EXPIRED))
                 add(Effect.ResolveApproval(challenge.id, "EXPIRED", null))
             }
-            add(Effect.Audit("login.timeout", mapOf("address" to Networks.masked(challenge.connection.address))))
+            val stage = when (state) {
+                is AuthState.AwaitingApproval -> "approval"
+                is AuthState.Granting -> "grant"
+                else -> "challenge"
+            }
+            add(Effect.Audit("login.timeout", mapOf("stage" to stage, "address" to Networks.masked(challenge.connection.address))))
         }
         return Transition(AuthState.Closed(CloseReason.TIMEOUT, challenge.connection.connectionId), effects)
     }

@@ -18,7 +18,7 @@ import dev.roxandi.sentinel.core.cluster.ClusterCoordinator
 import dev.roxandi.sentinel.core.auth.DiscordAccess
 import dev.roxandi.sentinel.core.auth.TwoFactorRequirement
 import dev.roxandi.sentinel.core.config.ConfigLoader
-import dev.roxandi.sentinel.core.config.ConfigProblem
+import dev.roxandi.sentinel.core.doctor.Doctor
 import dev.roxandi.sentinel.core.config.MessengersConfig
 import dev.roxandi.sentinel.core.config.MessengersConfigLoader
 import dev.roxandi.sentinel.core.doctor.Finding
@@ -299,9 +299,13 @@ class SentinelPaperPlugin : JavaPlugin() {
 
     suspend fun diagnose(): List<Finding> = buildList {
         addAll(core.diagnose(messengers))
-        add(if (dialogsSupported()) Finding(Severity.OK, "dialog-ok") else Finding(Severity.WARN, "dialog-fallback"))
+        addAll(Doctor.runtime(core.metrics, configLoader.pending, config().metrics.enabled, metricsServer != null))
         val primary = core.integrations().keys
-        primary.forEach { add(Finding(Severity.OK, "integration", mapOf("name" to it))) }
+        if (config().authentication.enabled) {
+            val dialog = dialogsSupported() && primary.isEmpty() && !config().authentication.fourEyes.enabled
+            add(if (dialog) Finding(Severity.OK, "dialog-ok") else Finding(Severity.WARN, "dialog-fallback"))
+        }
+        if (primary.isNotEmpty()) add(Finding(Severity.OK, "integration-ready"))
         if (!server.onlineMode && primary.isEmpty()) add(Finding(Severity.WARN, "offline-unprotected"))
     }
 
@@ -312,15 +316,7 @@ class SentinelPaperPlugin : JavaPlugin() {
         source.sendMessage(messages.render(locale, key, placeholders))
     }
 
-    suspend fun reload(): List<ConfigProblem>? {
-        val result = withContext(Dispatchers.IO) { configLoader.load() }
-        val config = result.config
-        if (!result.ok || config == null) return result.problems
-        configRef.set(config)
-        Log.debugEnabled = config.debug
-        Log.info("Configuration reloaded")
-        return null
-    }
+    suspend fun reload() = withContext(Dispatchers.IO) { configLoader.reload(configRef) }
 
     fun defaultChannel(): ChannelId {
         val cfg = config()

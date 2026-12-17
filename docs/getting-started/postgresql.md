@@ -24,15 +24,14 @@ and persistent network sessions in PostgreSQL.
    `data=plugins/sentinel`, `recipe=postgresql`. Check the [storage block](../../examples/2.2/postgresql/config.yml):
    `localhost:5432` is relative to the Java process. The `network` preset trusts a
    `/24`; override `sessions.ipv4-prefix: 32` for exact IP matching.
-4. Start the proxy. Require `OK Database postgresql answers.` and complete
+4. Start the proxy. Require `SEN_DATABASE_OK` for PostgreSQL and complete
    [both player checks](velocity.md#enrollment-and-verification). Restart and check
    `sentinel info StaffTest` still lists Telegram. Revoke and approve again to verify
    writes. Check the [backup and restore](../administration/maintenance.md) before rollout.
 
-If doctor reports `invalid byte sequence for encoding "UTF8": 0x00` while the
-SQL check succeeds, inspect the candidate's database probe: a lookup containing
-a NUL character is invalid PostgreSQL text. Keep rollout blocked until the probe
-passes; changing credentials or reinitializing the database will not fix that query.
+If `SEN_DATABASE_FAILED` persists after the SQL check succeeds, compare the proxy's
+active storage settings with the SQL client settings. Check for `SEN_RESTART_REQUIRED`
+after a reload: storage changes take effect only after a restart.
 
 Multiple backends do not require multiple Sentinel instances. For multiple proxies,
 review [cluster limitations](../features/cluster.md#limitations) separately; sharing

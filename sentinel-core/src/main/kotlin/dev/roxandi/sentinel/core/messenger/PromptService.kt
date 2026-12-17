@@ -18,6 +18,7 @@ import dev.roxandi.sentinel.api.channel.ChannelStatus
 import dev.roxandi.sentinel.api.channel.DeliveryResult
 import dev.roxandi.sentinel.core.ResendResult
 import dev.roxandi.sentinel.core.config.SentinelConfig
+import dev.roxandi.sentinel.core.metrics.Metrics
 import dev.roxandi.sentinel.core.model.Challenge
 import dev.roxandi.sentinel.core.model.PlayerId
 import dev.roxandi.sentinel.core.net.Networks
@@ -102,6 +103,7 @@ class PromptService(
     private val journal: PromptsPort,
     private val config: () -> SentinelConfig,
     private val clock: Clock = Clock.systemUTC(),
+    private val metrics: Metrics = Metrics(),
     private val localeOf: suspend (PlayerId) -> String? = { null },
 ) {
     private val owner = config().cluster.let { if (it.enabled) it.nodeId else UUID.randomUUID().toString() }
@@ -194,7 +196,7 @@ class PromptService(
                 if (linked && channel != null) {
                     val edited = withTimeoutOrNull(DELIVERY_TIMEOUT_MS) {
                         channel.refresh(DeliveryRef(previous.row.messageRef), prompt)
-                    } ?: return false
+                    } ?: run { metrics.inc("sentinel_timeouts_delivery_total"); return false }
                     if (edited) {
                         card = previous.copy(prompt = prompt)
                         return true
@@ -213,7 +215,7 @@ class PromptService(
                         .warnOnFailure { "Could not journal card in ${account.channel}" }.isSuccess
                     card = Delivery(row, prompt, recorded)
                 }
-            }
+            } ?: metrics.inc("sentinel_timeouts_delivery_total")
             return card != null
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()

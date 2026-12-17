@@ -30,7 +30,7 @@ import dev.roxandi.sentinel.core.auth.TwoFactorRequirement
 import dev.roxandi.sentinel.core.auth.checkStaff
 import dev.roxandi.sentinel.core.auth.DiscordAccess
 import dev.roxandi.sentinel.core.config.ConfigLoader
-import dev.roxandi.sentinel.core.config.ConfigProblem
+import dev.roxandi.sentinel.core.doctor.Doctor
 import dev.roxandi.sentinel.core.config.MessengersConfig
 import dev.roxandi.sentinel.core.config.MessengersConfigLoader
 import dev.roxandi.sentinel.core.doctor.Finding
@@ -378,17 +378,18 @@ class SentinelVelocityPlugin @Inject constructor(
 
     suspend fun diagnose(): List<Finding> = buildList {
         addAll(core.diagnose(messengers))
+        addAll(Doctor.runtime(core.metrics, configLoader.pending, config().metrics.enabled, metricsServer != null))
         val waiting = config().authentication.waitingServer
-        add(
+        if (config().authentication.enabled) add(
             when {
                 virtualLimbo != null -> Finding(Severity.OK, "hold-limbo")
-                waiting != null && proxy.getServer(waiting).isPresent -> Finding(Severity.OK, "hold-server", mapOf("server" to waiting))
+                waiting != null && proxy.getServer(waiting).isPresent -> Finding(Severity.OK, "hold-backend")
                 else -> Finding(Severity.ERROR, "hold-missing")
             },
         )
         // Not part of the API; read from the implementation when it is there.
         runCatching { proxy.configuration.javaClass.getMethod("getPlayerInfoForwardingMode").invoke(proxy.configuration) }
-            .getOrNull()?.toString()?.let { mode ->
+            .getOrNull()?.let { it as? Enum<*> }?.name?.let { mode ->
                 add(
                     if (mode == "NONE") {
                         Finding(Severity.WARN, "forwarding-none")
@@ -398,7 +399,7 @@ class SentinelVelocityPlugin @Inject constructor(
                 )
             }
         val primary = core.integrations().keys
-        primary.forEach { add(Finding(Severity.OK, "integration", mapOf("name" to it))) }
+        if (primary.isNotEmpty()) add(Finding(Severity.OK, "integration-ready"))
         if (!proxy.configuration.isOnlineMode && primary.isEmpty()) add(Finding(Severity.WARN, "offline-unprotected"))
     }
 
@@ -418,18 +419,7 @@ class SentinelVelocityPlugin @Inject constructor(
         if (::scope.isInitialized) scope.cancel()
     }
 
-    suspend fun reload(): List<ConfigProblem>? {
-        val result = withContext(Dispatchers.IO) { configLoader.load() }
-        val roles = withContext(Dispatchers.IO) { RolesConfigLoader(dataDir).load() }
-        val config = result.config
-        if (!result.ok || config == null) return result.problems
-        if (!roles.ok) return roles.problems
-        configRef.set(config)
-        Log.debugEnabled = config.debug
-        rolesRef.set(roles.config)
-        logger.info("Configuration reloaded")
-        return null
-    }
+    suspend fun reload() = withContext(Dispatchers.IO) { configLoader.reload(configRef, rolesRef) }
 
     fun defaultChannel(): ChannelId {
         val cfg = config()
