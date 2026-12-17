@@ -1,0 +1,5 @@
+# Telegram only: no Discord grants or nickname changes.
+direction: game-to-discord
+nickname:
+  enabled: false
+rules: []

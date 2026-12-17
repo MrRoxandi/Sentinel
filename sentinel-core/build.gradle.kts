@@ -6,6 +6,10 @@ kotlin {
     jvmToolchain(21)
 }
 
+tasks.processTestResources {
+    from(rootProject.file("examples/2.2")) { into("examples/2.2") }
+}
+
 dependencies {
     api(project(":sentinel-api"))
 

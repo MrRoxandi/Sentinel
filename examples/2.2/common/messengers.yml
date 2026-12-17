@@ -1,0 +1,4 @@
+telegram:
+  enabled: true
+  token: ${SENTINEL_TELEGRAM_TOKEN}
+  bot-username: ReplaceWithYourBot
