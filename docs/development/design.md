@@ -463,8 +463,10 @@ localization:
 - bStats is relocated in both jars and switched off by `metrics.bstats: false`.
 - Archives are built without timestamps and in a fixed order, so a tag rebuilds
   byte-identical jars; releases list their SHA-256 sums.
-- `DatabaseCopy` (behind `sentinel migrate`) copies every table into another database
-  type after creating its schema.
+- [DatabaseCopy](../administration/commands.md#moving-to-another-database) runs outside the server.
+  It rejects occupied targets before schema setup, reads pages in a serializable source
+  transaction and verifies counts inside one target data transaction. The target owns
+  its schema history and acquires fresh cluster leases.
 
 ## Testing
 

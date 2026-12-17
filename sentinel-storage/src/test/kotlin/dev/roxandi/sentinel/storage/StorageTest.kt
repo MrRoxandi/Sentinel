@@ -14,6 +14,7 @@ import dev.roxandi.sentinel.core.port.PendingApproval
 import dev.roxandi.sentinel.core.port.LinkOutcome
 import dev.roxandi.sentinel.core.port.NewAuditEntry
 import dev.roxandi.sentinel.core.port.PromptRecord
+import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Clock
 import java.time.Duration
@@ -24,7 +25,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.exposed.v1.core.*
+import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
+import org.jetbrains.exposed.v1.jdbc.exists
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -205,8 +208,8 @@ class StorageTest {
     }
 
     @ParameterizedTest
-    @EnumSource(names = ["POSTGRESQL", "MARIADB"])
-    fun `a copy from sqlite fills a server`(type: StorageType) = runBlocking {
+    @EnumSource(names = ["H2", "POSTGRESQL", "MARIADB"])
+    fun `a copy from sqlite preserves sessions links and audit`(type: StorageType) = runBlocking {
         fresh(type)
         val player = PlayerId(UUID.randomUUID())
         database(StorageType.SQLITE).use { source ->
@@ -217,9 +220,9 @@ class StorageTest {
             AuditRepository(source).append(NewAuditEntry(clock.instant(), player, "system", "login.approved", "{}"))
             database(type).use { target ->
                 val copied = DatabaseCopy.copy(source, target)
-                assertEquals(1, copied["sentinel_accounts"])
-                assertEquals(1, copied["sentinel_links"])
-                assertEquals(1, copied["sentinel_sessions"])
+                assertEquals(1L, copied["sentinel_accounts"])
+                assertEquals(1L, copied["sentinel_links"])
+                assertEquals(1L, copied["sentinel_sessions"])
                 assertEquals("42", LinkRepository(target, clock).forPlayer(player).single().externalId)
                 assertEquals("DE", SessionRepository(target, clock).listActive(player, clock.instant()).single().country)
                 assertEquals(1, AuditRepository(target).recent(player, 10).size)
@@ -266,6 +269,10 @@ class StorageTest {
     fun `migration 7 adds the last address to existing sessions`() = runBlocking {
         database(StorageType.SQLITE).use { db ->
             Migrator(db).migrateSuspend()
+            val existing = PlayerId(UUID.randomUUID())
+            AccountRepository(db, clock).ensure(existing, "Existing")
+            LinkRepository(db, clock).link(existing, ChannelId.DISCORD, "42", "existing", 1)
+            val old = SessionRepository(db, clock).grant(existing, 0, "203.0.113.0/24", null, false, 60_000, 10, "DE")!!
             // Roll back to a version 6 database: no last_address column yet.
             db.tx {
                 exec("ALTER TABLE sentinel_sessions DROP COLUMN last_address")
@@ -275,6 +282,8 @@ class StorageTest {
 
             val accounts = AccountRepository(db, clock)
             val sessions = SessionRepository(db, clock)
+            assertEquals(old, sessions.listActive(existing, clock.instant()).single())
+            assertEquals("42", LinkRepository(db, clock).forPlayer(existing).single().externalId)
             val player = PlayerId(UUID.randomUUID())
             accounts.ensure(player, "Roxandi")
             val network = "203.0.113.0/24"
@@ -354,19 +363,75 @@ class StorageTest {
     }
 
     @Test
-    fun `a copy moves every row and refuses a used target`() = runBlocking {
+    fun `late failure rolls back multiple pages and the same target can be retried`() = runBlocking {
         val player = PlayerId(UUID.randomUUID())
         database(StorageType.SQLITE).use { source ->
             Migrator(source).migrateSuspend()
             AccountRepository(source, clock).ensure(player, "Roxandi")
-            LinkRepository(source, clock).link(player, ChannelId.DISCORD, "42", "roxandi", 1)
+            source.tx {
+                repeat(501) { index ->
+                    Audit.insert {
+                        it[id] = UUID.randomUUID()
+                        it[at] = index.toLong()
+                        it[actor] = "test"
+                        it[action] = "login"
+                    }
+                }
+                PendingApprovals.insert {
+                    it[challengeId] = UUID.randomUUID()
+                    it[PendingApprovals.player] = player.value
+                    it[requestedBy] = "test"
+                    it[status] = "pending"
+                    it[createdAt] = 1L
+                    it[expiresAt] = 2L
+                }
+            }
             database(StorageType.H2).use { target ->
+                Migrator(target).migrateSuspend()
+                target.tx { exec("ALTER TABLE sentinel_pending_approvals ADD CONSTRAINT late_failure CHECK (created_at < 0)") }
+                val failure = runCatching { DatabaseCopy.copy(source, target) }.exceptionOrNull()
+                assertTrue(failure is java.sql.SQLException, failure.toString())
+                target.tx {
+                    (SCHEMA_TABLES.toList() + PendingApprovals).forEach { assertEquals(0L, it.selectAll().count()) }
+                    exec("ALTER TABLE sentinel_pending_approvals DROP CONSTRAINT late_failure")
+                }
                 val copied = DatabaseCopy.copy(source, target)
-                assertEquals(1, copied["sentinel_accounts"])
-                assertEquals(1, copied["sentinel_links"])
-                assertEquals("42", LinkRepository(target, clock).forPlayer(player).single().externalId)
-                val again = runCatching { DatabaseCopy.copy(source, target) }
-                assertTrue(again.isFailure)
+                assertEquals(501L, copied["sentinel_audit"])
+                assertEquals(1L, target.tx { PendingApprovals.selectAll().count() })
+            }
+        }
+    }
+
+    @Test
+    fun `offline tool requires explicit storage and check creates no schema`() {
+        val target = Files.createDirectory(dir.resolve("target"))
+        val args = arrayOf("--check", dir.toString(), target.toString())
+        database(StorageType.SQLITE).use { Migrator(it).migrate() }
+        Files.writeString(dir.resolve("config.yml"), "storage: {type: sqlite, file: test-sqlite.db}")
+        Files.writeString(target.resolve("config.yml"), "storage: {type: h2}")
+        assertEquals("storage.file", runCatching { DatabaseCopy.main(args) }.exceptionOrNull()?.message)
+        Files.writeString(target.resolve("config.yml"), "storage: {type: h2, file: target.db}")
+        DatabaseCopy.main(args)
+        val config = StorageConfig(type = StorageType.H2, file = "target.db")
+        SentinelDatabase.open(config, target).use { db -> runBlocking { db.tx { assertFalse(SchemaVersion.exists()) } } }
+        args[0] = "--offline-copy"
+        DatabaseCopy.main(args)
+        SentinelDatabase.open(config, target).use { db -> runBlocking { Migrator(db).requireCurrent() } }
+    }
+
+    @Test
+    fun `preflight refuses an audit-only target before schema creation`() = runBlocking {
+        database(StorageType.SQLITE).use { source ->
+            Migrator(source).migrateSuspend()
+            database(StorageType.H2).use { target ->
+                target.tx { SchemaUtils.create(Audit) }
+                AuditRepository(target).append(NewAuditEntry(clock.instant(), null, "test", "existing", "{}"))
+                val failure = runCatching { DatabaseCopy.copy(source, target) }.exceptionOrNull()
+                assertEquals(Audit.tableName, failure?.message)
+                target.tx {
+                    assertEquals("existing", Audit.selectAll().single()[Audit.action])
+                    assertFalse(SchemaVersion.exists())
+                }
             }
         }
     }

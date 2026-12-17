@@ -20,7 +20,7 @@ All notable changes to Sentinel are documented here. The format follows
 - `SentinelLoginApprovedEvent` and `SentinelLoginDeniedEvent` on Velocity and Paper.
 - PlaceholderAPI placeholders on Paper: `%sentinel_linked%`, `%sentinel_channels%`,
   `%sentinel_session_expires%`, `%sentinel_verified%`.
-- `sentinel migrate <type>` copies the database to another storage type.
+- The offline `DatabaseCopy` tool checks the target, copies data atomically and verifies row counts.
 - bStats server count, off with `metrics.bstats: false`.
 - Reproducible jars and SHA-256 sums in releases.
 - Folia support: the Paper jar loads on Folia and does player work through region-aware
