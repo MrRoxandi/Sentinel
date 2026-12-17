@@ -64,7 +64,7 @@ import org.bukkit.plugin.java.JavaPlugin
 
 /**
  * Standalone Paper server. A challenged player waits in a configuration-phase dialog
- * ([PaperDialogGate]); where that is not possible they join and are frozen in a sky hold.
+ * ([PaperDialogGate]); where that is not possible they join and are frozen in place.
  */
 class SentinelPaperPlugin : JavaPlugin() {
 
@@ -204,7 +204,7 @@ class SentinelPaperPlugin : JavaPlugin() {
         }
         val gate = PaperGateListener(this)
         server.pluginManager.registerEvents(gate, this)
-        if (dialogsSupported()) server.pluginManager.registerEvents(PaperDialogGate(this, gate), this)
+        if (dialogsSupported()) server.pluginManager.registerEvents(PaperDialogGate(this), this)
         addonManager = AddonManager(dataFolder.toPath(), core)
         addonManager.loadAll().problems.forEach { logger.severe("Addon: $it") }
         val commands = PaperCommands(this)
@@ -277,6 +277,7 @@ class SentinelPaperPlugin : JavaPlugin() {
     }
 
     override fun onDisable() {
+        if (::platform.isInitialized) platform.close()
         if (started) {
             runBlocking { runCatching { core.close() } }
         }
