@@ -44,7 +44,7 @@ object Startup {
             val auth = config.authentication
             if (!auth.enabled) add("authentication.enabled is false: nobody is asked for a second factor")
             if (auth.failurePolicy.storage == FailurePolicy.ALLOW) {
-                add("failure-policy.storage is allow: players get in while the database is unreachable")
+                add("failure-policy.storage is allow: players get in during runtime database outages")
             }
             if (auth.failurePolicy.messengers == FailurePolicy.ALLOW) {
                 add("failure-policy.messengers is allow: players get in while no card can be delivered")
@@ -60,13 +60,6 @@ object Startup {
             }
             if (messengers.vk.enabled && messengers.vk.token.isBlank()) {
                 add("vk is enabled but has no token (is the environment variable set?)")
-            }
-            if (enabled(config, messengers).isEmpty()) {
-                add(
-                    "No messenger is configured: Sentinel runs in observation mode and holds nobody " +
-                        "until a channel is set up in messengers.yml (an addon channel such as TOTP also counts). " +
-                        "Run /sentinel doctor for details.",
-                )
             }
             if (auth.fourEyes.enabled && (messengers.discord.serviceChannel == null || messengers.discord.adminRoles.isEmpty())) {
                 add("four-eyes needs discord.service-channel and discord.admin-roles; those logins will fail")

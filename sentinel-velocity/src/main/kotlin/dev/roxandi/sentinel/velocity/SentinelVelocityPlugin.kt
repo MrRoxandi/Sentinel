@@ -6,6 +6,10 @@ package dev.roxandi.sentinel.velocity
 import com.google.inject.Inject
 import com.velocitypowered.api.command.CommandSource
 import dev.roxandi.sentinel.core.log.Log
+import dev.roxandi.sentinel.core.Deployment
+import com.velocitypowered.api.event.PostOrder
+import com.velocitypowered.api.event.ResultedEvent
+import com.velocitypowered.api.event.connection.LoginEvent
 import dev.roxandi.sentinel.core.log.warnOnFailure
 import dev.roxandi.sentinel.core.log.Startup
 import com.velocitypowered.api.event.Subscribe
@@ -135,8 +139,19 @@ class SentinelVelocityPlugin @Inject constructor(
 
     fun storageType(): String = database?.type?.name ?: "none"
 
+    private val deployment = Deployment(dataDir)
+
+    @Subscribe(order = PostOrder.LAST)
+    fun onLogin(event: LoginEvent) {
+        if (deployment.blocked) event.result = ResultedEvent.ComponentResult.denied(MessageLoader.startupDenial)
+    }
+
     @Subscribe
     fun onProxyInitialize(event: ProxyInitializeEvent) {
+        deployment.boot { start() }
+    }
+
+    private fun start() {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         configLoader = ConfigLoader(dataDir)
         configLoader.installDefaults()
@@ -148,21 +163,19 @@ class SentinelVelocityPlugin @Inject constructor(
 
         val loaded = configLoader.load()
         if (!loaded.ok) {
-            logger.error("Sentinel configuration is invalid; the plugin is disabled:")
             loaded.problems.forEach { logger.error("  {}", it.toString()) }
-            return
+            error("Invalid Sentinel configuration")
         }
-        val cfg = loaded.config ?: return
+        val cfg = checkNotNull(loaded.config)
         configRef.set(cfg)
         Log.debugEnabled = cfg.debug
 
-        val store = try {
-            SentinelDatabase.open(cfg.storage, dataDir).also { Migrator(it).migrate() }
-        } catch (e: Exception) {
-            logger.error("Cannot open the Sentinel database; the plugin is disabled", e)
-            return
-        }
+        messengers = MessengersConfigLoader(dataDir).load()
+        deployment.configured(cfg, messengers)
+        val store = SentinelDatabase.open(cfg.storage, dataDir)
         database = store
+        Migrator(store).migrate()
+        deployment.storageReady()
         messages = MessageLoader.load(dataDir, cfg.localization.defaultLocale)
         val rolesLoaded = RolesConfigLoader(dataDir).load()
         if (!rolesLoaded.ok) {
@@ -195,7 +208,6 @@ class SentinelVelocityPlugin @Inject constructor(
             required.permissions.any { online.hasPermission(it) } ||
                 luckPerms.groups(player).any { it in required.groups }
         }
-        messengers = MessengersConfigLoader(dataDir).load()
         // Without the virtual limbo, challenged players need a real backend to wait on.
         Startup.report(cfg, messengers, needsWaitingServer = virtualLimbo == null)
         val waiting = cfg.authentication.waitingServer
@@ -247,6 +259,7 @@ class SentinelVelocityPlugin @Inject constructor(
         roleSync = RoleSync({ rolesRef.get() }, facts, discordChannel ?: NoopRoleGateway, roleGrants, Clock.systemUTC())
 
         core = SentinelCore(
+            deployment = deployment,
             scope = scope,
             dataDirectory = dataDir,
             configProvider = ::config,
@@ -309,6 +322,7 @@ class SentinelVelocityPlugin @Inject constructor(
             if (messengers.vk.enabled && messengers.vk.token.isNotBlank() && ChannelId.VK !in disabled) add(VkChannel(messengers.vk, messages))
         }
         val coordinator = clusterCoordinator
+        core.monitorChannels()
         if (coordinator == null) {
             scope.launch {
                 runCatching { core.start(channels) }
@@ -407,15 +421,14 @@ class SentinelVelocityPlugin @Inject constructor(
 
     @Subscribe
     fun onProxyShutdown(event: ProxyShutdownEvent) {
-        if (!started) return
         clusterCoordinator?.close()
         runCatching { metricsServer?.close() }
         runCatching { geoProvider?.close() }
-        addonManager.let { runCatching { it.close() } }
-        runBlocking { runCatching { core.close() }.onFailure { logger.warn("Core shutdown failed", it) } }
+        if (::addonManager.isInitialized) runCatching { addonManager.close() }
+        if (started) runBlocking { runCatching { core.close() }.onFailure { logger.warn("Core shutdown failed", it) } }
         runCatching { virtualLimbo?.close() }
         database?.close()
-        scope.cancel()
+        if (::scope.isInitialized) scope.cancel()
     }
 
     suspend fun reload(): List<ConfigProblem>? {

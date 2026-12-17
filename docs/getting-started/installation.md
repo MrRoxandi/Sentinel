@@ -19,8 +19,8 @@ Which versions were tested by hand is listed in [supported versions](compatibili
 ## First start
 
 1. Start the server once. Sentinel writes `config.yml`, `messengers.yml`, `roles.yml` and
-   `lang/` into its data directory. Without a bot token it runs in **observation mode**: it
-   holds nobody and says in the log what is missing, so installing it never locks anyone out.
+   `lang/` into its data directory. An empty directory with the shipped defaults and no
+   tokens starts in **observation mode**. Check the mode before opening the server.
 2. Open [messengers.yml](../configuration/messengers.md), enable the bots you use and give
    them tokens. Disable the others: the shipped file has Discord and Telegram enabled with
    placeholder ids.
@@ -41,9 +41,34 @@ Players link voluntarily unless they match `authentication.required-for`: the pe
 2FA and has no link is disconnected with instructions, so link staff accounts **before**
 granting the permission.
 
-While no channel is loaded at all (no bot with a token and no addon channel), nobody can link,
-so such a player is let in and the log names them instead. A player who already has a link is
-still asked, and `failure-policy.messengers` applies when no card can be delivered.
+## Startup and recovery
+
+Only an empty data directory gets a `fresh-setup` marker. Sentinel removes it before opening
+storage when it finds a bot token (even invalid or disabled), an addon jar, custom storage
+or cluster mode, and before registering an API channel. Keep the data directory across
+deployments. Never restore an old setup marker onto a production node. Upgrades without a
+marker enforce immediately, even if credentials are missing.
+
+| Log / `sentinel doctor` | What happens and what to do |
+| --- | --- |
+| `OBSERVATION` | Fresh setup only. Required unlinked players pass and are logged. Configure channels and restart. |
+| `CONFIGURED` / `STARTING` | Registration pending or gateway connecting. Required unlinked players are refused. Wait for `READY`; check connectivity if it persists. |
+| `READY` | At least one eligible channel is ready. Required unlinked players must link. |
+| `UNAVAILABLE` | No eligible channel started. Check failed channel names, rejected credentials, missing environment variables, permissions and disabled channels. Correct and restart. |
+| `LOST` | The last ready channel went offline. Enforcement continues. Check network and bot status; recovery returns to `READY`. After restart an ongoing outage shows as `UNAVAILABLE`. |
+| `CONFIGURATION_FAILED` / `STORAGE_FAILED` / `STARTUP_FAILED` | The pre-login gate blocks everyone. Use the server console log; commands including doctor and bypass may not be installed. Fix YAML, database connectivity, permissions or migration errors and restart. Runtime `failure-policy.storage: allow` does not open this gate. |
+
+With the normal gate running, optional unlinked players still pass. Linked accounts follow
+the configured scope and session checks even in observation. If a challenge is needed and
+neither a ready code channel nor a delivered card is available, `failure-policy.messengers`
+applies (`session-only` by default; `allow` permits entry). From the server console use
+`sentinel bypass <name> <minutes>` for short, audited access with working storage.
+
+For emergency **maintenance** access without storage, first restrict connections to trusted
+addresses outside Sentinel. Stop the server, fix any invalid configuration, set
+`authentication.enabled: false` in `config.yml` and restart. This disables the gate for
+**everyone**, including during database startup failure. Restore `true`, restart, check
+`sentinel doctor` and verify a protected login before reopening access.
 
 ## Secrets
 

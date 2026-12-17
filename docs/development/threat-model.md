@@ -28,8 +28,9 @@ enter, by asking a messenger account or an authenticator app the player linked e
   folder can do anything Sentinel can.
 - **Players who approve a request they did not make.** The card shows the masked address,
   country, server and client; reading it is up to the player.
-- **Observation mode and emergency bypass.** Until a channel is configured, and for a player
-  given `sentinel bypass`, no second factor is asked. Both are logged.
+- **Observation mode and emergency bypass.** Fresh setup admits required unlinked players;
+  `sentinel bypass` temporarily exempts an individual. Both are logged. Preserve the data
+  directory and never recreate `fresh-setup` after rollout.
 - **Network attacks on the server itself**, such as DDoS or a proxy without forwarding
   security.
 

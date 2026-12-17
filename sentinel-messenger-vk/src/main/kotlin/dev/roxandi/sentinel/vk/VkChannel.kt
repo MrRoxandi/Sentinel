@@ -70,9 +70,9 @@ class VkChannel(
             return
         }
         try {
-            api.getLongPollServer()
-            poller = ctx.scope.launch { poll(ctx) }
+            val server = api.getLongPollServer()
             _status.value = ChannelStatus.READY
+            poller = ctx.scope.launch { poll(ctx, server) }
         } catch (e: Exception) {
             _status.value = ChannelStatus.DOWN
             logger.error("VK channel failed to start", e)
@@ -126,12 +126,13 @@ class VkChannel(
         api.sendMessage(peer, messages.plain(null, message.key, message.placeholders))
     }
 
-    private suspend fun poll(ctx: ChannelContext) {
-        var server = runCatching { api.getLongPollServer() }.getOrNull() ?: return
+    private suspend fun poll(ctx: ChannelContext, initial: VkLongPollServer) {
+        var server = initial
         var backoff = 1_000L
         while (ctx.scope.isActive) {
             try {
                 val response = api.poll(server)
+                _status.value = if (response.failed in 1..3) ChannelStatus.DEGRADED else ChannelStatus.READY
                 when (response.failed) {
                     1 -> server = server.copy(key = api.getLongPollServer().key, ts = response.ts)
                     2, 3 -> server = api.getLongPollServer()
@@ -144,8 +145,10 @@ class VkChannel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: VkRateLimited) {
+                _status.value = ChannelStatus.DEGRADED
                 delay(e.retryAfterSeconds * 1_000L)
             } catch (e: Exception) {
+                _status.value = ChannelStatus.DOWN
                 logger.warn("VK long poll failed: {}", e.message)
                 delay(backoff)
                 backoff = (backoff * 2).coerceAtMost(60_000L)

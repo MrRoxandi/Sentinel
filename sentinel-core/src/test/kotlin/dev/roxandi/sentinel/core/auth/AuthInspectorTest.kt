@@ -11,6 +11,7 @@ import dev.roxandi.sentinel.core.config.AccessConfig
 import dev.roxandi.sentinel.core.config.AccessRule
 import dev.roxandi.sentinel.core.config.DiscordRoleRef
 import dev.roxandi.sentinel.core.config.SentinelConfig
+import dev.roxandi.sentinel.core.DeploymentMode
 import dev.roxandi.sentinel.core.model.CheckVerdict
 import dev.roxandi.sentinel.core.model.ConnectionInfo
 import dev.roxandi.sentinel.core.model.PlayerId
@@ -50,7 +51,7 @@ class AuthInspectorTest {
         discordAccess: DiscordAccess? = null,
         fourEyes: suspend (PlayerId) -> Boolean = { false },
         geo: GeoProvider? = null,
-        linkingAvailable: Boolean = true,
+        mode: DeploymentMode = DeploymentMode.READY,
         bypassed: Boolean = false,
     ) = AuthInspector(
         accounts = accounts,
@@ -63,7 +64,7 @@ class AuthInspectorTest {
         discordAccess = discordAccess,
         fourEyes = fourEyes,
         geo = geo,
-        linkingAvailable = { linkingAvailable },
+        mode = { mode },
         bypassed = { bypassed },
     )
 
@@ -144,9 +145,12 @@ class AuthInspectorTest {
     }
 
     @Test
-    fun `without any channel an unlinked player is let in instead of locked out`() = runBlocking {
+    fun `only fresh observation admits required unlinked players`() = runBlocking {
         required = true
-        assertEquals(CheckVerdict.NotRequired, inspector(linkingAvailable = false).inspect(conn()))
+        assertEquals(CheckVerdict.NotRequired, inspector(mode = DeploymentMode.OBSERVATION).inspect(conn()))
+        for (mode in listOf(DeploymentMode.CONFIGURED, DeploymentMode.STARTING, DeploymentMode.UNAVAILABLE, DeploymentMode.LOST)) {
+            assertEquals(CheckVerdict.AccessDenied("auth.unavailable"), inspector(mode = mode).inspect(conn()))
+        }
     }
 
     @Test
@@ -167,8 +171,9 @@ class AuthInspectorTest {
     @Test
     fun `without any channel a linked player is still challenged`() = runBlocking {
         links.add(player, ChannelId.DISCORD)
-        val verdict = inspector(linkingAvailable = false).inspect(conn())
-        assertTrue(verdict is CheckVerdict.ChallengeNeeded)
+        for (mode in listOf(DeploymentMode.OBSERVATION, DeploymentMode.UNAVAILABLE, DeploymentMode.LOST)) {
+            assertTrue(inspector(mode = mode).inspect(conn()) is CheckVerdict.ChallengeNeeded)
+        }
     }
 
     @Test

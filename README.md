@@ -54,7 +54,7 @@ Short sessions, re-checks on a new client or country, and no login without a car
 | Telegram or Discord is blocked or down | The card goes to every other linked channel, failed calls are retried, and the player is told which messenger is unreachable. With no channel reachable, only players with a valid session get in (`failure-policy.messengers: session-only`). |
 | A player lost their phone | They log in with a one-time recovery code (`/2fa recover`), which also revokes every session; an admin can `/sentinel revoke` or `/sentinel freeze` the account. |
 | An admin cannot log in because every bot is down | `sentinel bypass <name> <minutes>` in the server console, recorded in the audit log. |
-| Sentinel is installed but no bot is configured yet | Observation mode: nobody is held, the log and `/sentinel doctor` say what is missing. |
+| Fresh install with blank defaults | Observation lets required unlinked players in. The log and `/sentinel doctor` show the mode. |
 | Someone else gets the password | They are stopped at the card; "Ban network" blocks their address range. |
 
 What Sentinel does not protect against is listed in the
@@ -122,8 +122,8 @@ Requires Java 21 and either Velocity 3.4+ or Paper 1.21.x / 26.x (26.x servers n
    in `config.yml` to the backend where players wait for approval.
 4. Restart, run `/sentinel doctor`, then link your account with `/link`.
 
-Until a bot is configured Sentinel runs in observation mode and lets everyone in, so
-installing it never locks the server. Tested versions are listed in
+Observation is for fresh setup only. Outages keep enforcement active; see
+[startup and recovery](docs/getting-started/installation.md#startup-and-recovery). Tested versions are listed in
 [supported versions](https://github.com/MrRoxandi/Sentinel/blob/main/docs/getting-started/compatibility.md).
 
 ## Configuration

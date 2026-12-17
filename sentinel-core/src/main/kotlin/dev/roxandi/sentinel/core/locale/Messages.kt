@@ -76,6 +76,11 @@ class Messages internal constructor(
 
 object MessageLoader {
 
+    val startupDenial: Component by lazy {
+        Messages(mapOf("en" to readResource(javaClass.classLoader, "lang/en.yml")), "en")
+            .render(null, "auth.unavailable")
+    }
+
     /** Bundled files are always loaded; files in `lang/` override them key by key. */
     fun load(
         dataDir: Path,
