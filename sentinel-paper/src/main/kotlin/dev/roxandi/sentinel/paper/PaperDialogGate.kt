@@ -58,8 +58,8 @@ class PaperDialogGate(
             clientLocale = locale,
         )
         val waiting = PaperPlatform.Waiting { show(connection, it, locale) }
-        plugin.platform.waiting[uuid] = waiting
-        world.connections[uuid] = conn
+        plugin.platform.waiting[conn.connectionId] = waiting
+        plugin.core.track(connection, conn, configuring = true)
         try {
             plugin.scope.launch {
                 runCatching { plugin.core.gate(conn) }
@@ -67,13 +67,18 @@ class PaperDialogGate(
             }
             val refusal = runCatching {
                 waiting.outcome.get(config.authentication.challengeTimeout.plus(GRACE).toMillis(), TimeUnit.MILLISECONDS)
-            }.getOrElse { plugin.messages.render(locale, "auth.timeout") }
+            }.getOrElse {
+                if (it is java.util.concurrent.TimeoutException) plugin.core.metrics.inc("sentinel_timeouts_dialog_total")
+                plugin.messages.render(locale, "auth.timeout")
+            }
             if (refusal != null) {
-                forget(uuid)
+                plugin.core.onDisconnect(conn)
                 connection.disconnect(refusal)
+            } else {
+                world.configured(connection.clientAddress, conn)
             }
         } finally {
-            plugin.platform.waiting.remove(uuid, waiting)
+            plugin.platform.waiting.remove(conn.connectionId, waiting)
         }
     }
 
@@ -81,17 +86,18 @@ class PaperDialogGate(
     fun onClick(event: PlayerCustomClickEvent) {
         val connection = event.commonConnection as? PlayerConfigurationConnection ?: return
         val uuid = connection.profile.id ?: return
-        val waiting = plugin.platform.waiting[uuid] ?: return
+        val conn = plugin.core.connections.get(uuid, connection) ?: return
+        val waiting = plugin.platform.waiting[conn.connectionId] ?: return
         val player = PlayerId(uuid)
         when (event.identifier) {
-            RESEND -> plugin.scope.launch { plugin.core.resend(player) }
+            RESEND -> plugin.scope.launch { plugin.core.resend(player, connection) }
             CANCEL -> waiting.outcome.complete(plugin.messages.render(null, "auth.denied"))
             SUBMIT -> {
                 val code = event.dialogResponseView?.getText(CODE)?.trim().orEmpty()
                 if (code.isEmpty()) return
                 plugin.scope.launch {
                     // A wrong code leaves the dialog open; the title says why.
-                    when (plugin.core.submitCode(player, code)) {
+                    when (plugin.core.submitCode(player, code, connection)) {
                         CodeResult.INVALID -> notice(connection, "waiting.code-invalid")
                         CodeResult.RATE_LIMITED -> notice(connection, "waiting.code-limited")
                         else -> Unit
@@ -101,16 +107,13 @@ class PaperDialogGate(
         }
     }
 
-    /** The connection dropped while waiting, before there was a player to quit. */
     @EventHandler
     fun onClose(event: com.destroystokyo.paper.event.player.PlayerConnectionCloseEvent) {
-        plugin.platform.waiting[event.playerUniqueId]?.outcome?.complete(Component.empty())
-        if (plugin.server.getPlayer(event.playerUniqueId) == null) forget(event.playerUniqueId)
-    }
-
-    private fun forget(uuid: UUID) {
-        val conn = world.connections.remove(uuid) ?: return
-        plugin.scope.launch { plugin.core.onDisconnect(conn) }
+        // Paper supplies no connection ID. Fail closed on ambiguous same-address drops, never touch a joined player.
+        synchronized(plugin.core.connections) {
+            val conn = plugin.core.connections.configuring(event.playerUniqueId, event.ipAddress) ?: return
+            plugin.core.onDisconnect(conn)
+        }
     }
 
     private fun show(connection: PlayerConfigurationConnection, challenge: Challenge, locale: String) {
@@ -119,6 +122,7 @@ class PaperDialogGate(
             val player = challenge.connection.playerId
             val channels = plugin.links.forPlayer(player).joinToString(", ") { plugin.channelName(it.channel) }
             val code = plugin.core.acceptsCode(player)
+            if (!plugin.core.connections.active(challenge.connection)) return@launch
             connection.audience.showDialog(
                 dialog(
                     locale,

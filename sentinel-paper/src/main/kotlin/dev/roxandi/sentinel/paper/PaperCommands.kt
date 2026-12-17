@@ -10,7 +10,7 @@ import dev.roxandi.sentinel.api.channel.LinkResult
 import dev.roxandi.sentinel.api.channel.LinkingFlow
 import dev.roxandi.sentinel.core.CodeResult
 import dev.roxandi.sentinel.core.ResendResult
-import dev.roxandi.sentinel.core.doctor.Severity
+import dev.roxandi.sentinel.core.doctor.Doctor
 import dev.roxandi.sentinel.core.model.PlayerId
 import dev.roxandi.sentinel.core.net.Networks
 import dev.roxandi.sentinel.core.port.BanRecord
@@ -44,7 +44,7 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
                 if (!plugin.core.canManageLinks(PlayerId(player.uniqueId))) {
                     plugin.send(sender, "waiting.command-blocked")
                 } else if (requested != null && plugin.core.channels.get(requested)?.linking is LinkingFlow.InGameSetup) {
-                    val result = plugin.core.setupChannel(PlayerId(player.uniqueId), player.name, "Minecraft", requested) {
+                    val result = plugin.core.setupChannel(PlayerId(player.uniqueId), player.name, "Minecraft", requested, player) {
                         player.sendMessage(it)
                     }
                     when (result) {
@@ -140,7 +140,7 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
                         if (code == null) {
                             plugin.send(sender, "command.invalid-usage", mapOf("usage" to plugin.plain(sender, "command.usage.code")))
                         } else {
-                            when (plugin.core.submitCode(PlayerId(player.uniqueId), code)) {
+                            when (plugin.core.submitCode(PlayerId(player.uniqueId), code, player)) {
                                 CodeResult.ACCEPTED -> plugin.send(sender, "waiting.code-accepted")
                                 CodeResult.INVALID -> plugin.send(sender, "waiting.code-invalid")
                                 CodeResult.RATE_LIMITED -> plugin.send(sender, "waiting.code-limited")
@@ -163,7 +163,7 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
                     }
 
                     "history" -> history(sender, player)
-                    "resend" -> when (val result = plugin.core.resend(id)) {
+                    "resend" -> when (val result = plugin.core.resend(id, player)) {
                         ResendResult.Sent -> plugin.send(sender, "waiting.resend")
                         is ResendResult.Cooldown -> plugin.send(
                             sender,
@@ -241,15 +241,7 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
         }
         when (sub) {
             "reload" -> plugin.scope.launch {
-                val problems = plugin.reload()
-                if (problems == null) {
-                    plugin.send(sender, "command.reload.done", mapOf("applied" to "config.yml"))
-                } else {
-                    plugin.send(sender, "command.reload.failed")
-                    problems.forEach {
-                        plugin.send(sender, "command.reload.problem", mapOf("path" to it.path, "problem" to it.message))
-                    }
-                }
+                plugin.reload().report { key, values -> plugin.send(sender, key, values) }
             }
 
             "debug" -> {
@@ -390,17 +382,9 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
             }
 
             "doctor" -> plugin.scope.launch {
-                val findings = plugin.diagnose()
-                plugin.send(sender, "doctor.header")
-                findings.forEach { plugin.send(sender, "doctor.${it.key}", it.placeholders) }
-                plugin.send(
-                    sender,
-                    "doctor.summary",
-                    mapOf(
-                        "errors" to findings.count { it.severity == Severity.ERROR }.toString(),
-                        "warnings" to findings.count { it.severity == Severity.WARN }.toString(),
-                    ),
-                )
+                Doctor.report(plugin.diagnose(), args.getOrNull(1) == "export") { key, values ->
+                    plugin.send(sender, key, values)
+                }
             }
 
             "migrate" -> plugin.scope.launch {

@@ -4,12 +4,11 @@
 package dev.roxandi.sentinel.paper
 
 import dev.roxandi.sentinel.core.model.PlayerId
+import dev.roxandi.sentinel.core.platform.PlaceholderCache
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.launch
 import me.clip.placeholderapi.expansion.PlaceholderExpansion
 import org.bukkit.OfflinePlayer
 
@@ -22,10 +21,12 @@ import org.bukkit.OfflinePlayer
  */
 class PlaceholderBridge(private val plugin: SentinelPaperPlugin) : PlaceholderExpansion() {
 
-    private data class Snapshot(val channels: List<String>, val sessionExpires: Instant?, val at: Long)
+    private data class Snapshot(val channels: List<String>, val sessionExpires: Instant?)
 
-    private val cache = ConcurrentHashMap<UUID, Snapshot>()
-    private val refreshing = ConcurrentHashMap.newKeySet<UUID>()
+    private val cache = PlaceholderCache(plugin.scope) { player ->
+        val id = PlayerId(player)
+        Snapshot(plugin.links.forPlayer(id).map { plugin.channelName(it.channel) }, plugin.core.sessionExpiry(id))
+    }
     private val format = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault())
 
     override fun getIdentifier() = "sentinel"
@@ -36,38 +37,19 @@ class PlaceholderBridge(private val plugin: SentinelPaperPlugin) : PlaceholderEx
     override fun onRequest(player: OfflinePlayer?, params: String): String? {
         val id = player?.uniqueId ?: return null
         if (params == "verified") return plugin.core.isVerified(PlayerId(id)).toString()
+        if (params == "completed_2fa") return plugin.core.completedTwoFactor(PlayerId(id)).toString()
+        if (params != "linked" && params != "channels" && params != "session_expires") return null
         val snapshot = cache[id]
-        if (snapshot == null || System.currentTimeMillis() - snapshot.at > MAX_AGE_MS) refresh(id)
         return when (params) {
             "linked" -> snapshot?.let { it.channels.isNotEmpty().toString() } ?: ""
             "channels" -> snapshot?.channels?.joinToString(", ") ?: ""
-            "session_expires" -> snapshot?.sessionExpires?.let(format::format) ?: ""
+            "session_expires" -> snapshot?.sessionExpires?.takeIf { it.isAfter(Instant.now()) }?.let(format::format) ?: ""
             else -> null
         }
     }
 
     /** Drops the cached answer so the next request reads it again, after a link or a login. */
     fun invalidate(player: UUID) {
-        cache.remove(player)
-    }
-
-    private fun refresh(player: UUID) {
-        if (!refreshing.add(player)) return
-        plugin.scope.launch {
-            try {
-                val id = PlayerId(player)
-                cache[player] = Snapshot(
-                    channels = plugin.links.forPlayer(id).map { plugin.channelName(it.channel) },
-                    sessionExpires = plugin.core.sessionExpiry(id),
-                    at = System.currentTimeMillis(),
-                )
-            } finally {
-                refreshing.remove(player)
-            }
-        }
-    }
-
-    private companion object {
-        const val MAX_AGE_MS = 30_000L
+        cache.invalidate(player)
     }
 }

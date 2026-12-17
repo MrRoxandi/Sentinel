@@ -48,6 +48,15 @@ class MessagesTest {
     }
 
     @Test
+    fun `doctor code survives an existing language file override`() {
+        java.nio.file.Files.createDirectories(dir.resolve("lang"))
+        java.nio.file.Files.writeString(dir.resolve("lang/en.yml"), "doctor:\n  database-ok: \"Custom\"\n")
+        val rendered = catalog.render("en", "doctor.database-ok", mapOf("finding_code" to "SEN_DATABASE_OK"))
+        assertTrue(rendered.toString().contains("SEN_DATABASE_OK"))
+        assertTrue(rendered.toString().contains("Custom"))
+    }
+
+    @Test
     fun `a template renders without throwing`() {
         val component = catalog.render("ru", "link.code", mapOf("channel" to "Discord", "code" to "ABCD", "minutes" to "5"))
         assertNotNull(component)

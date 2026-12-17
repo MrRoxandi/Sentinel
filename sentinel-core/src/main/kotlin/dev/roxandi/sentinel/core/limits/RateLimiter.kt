@@ -32,19 +32,17 @@ class RateLimiter<K : Any>(
         .build<K, Bucket>()
 
     /** Consumes tokens for [keys]; returns false and consumes nothing when any key is empty. */
-    fun tryAcquireAll(keys: Collection<K>): Boolean {
-        val unique = keys.distinct()
-        if (!hasTokens(unique)) return false
-        return consume(unique)
-    }
+    fun tryAcquireAll(keys: Collection<K>): Boolean = consume(keys)
 
     /** Checks every bucket without spending anything. */
+    @Synchronized
     fun hasTokens(keys: Collection<K>): Boolean {
         val now = clock.instant()
         return keys.distinct().all { key -> refill(key, now).tokens >= 1.0 }
     }
 
     /** Spends one token per key; call [hasTokens] first to keep a refusal side-effect free. */
+    @Synchronized
     fun consume(keys: Collection<K>): Boolean {
         val now = clock.instant()
         val buckets = keys.distinct().map { key -> refill(key, now) }
@@ -55,14 +53,15 @@ class RateLimiter<K : Any>(
 
     fun tryAcquire(key: K): Boolean = tryAcquireAll(listOf(key))
 
+    @Synchronized
     fun reset() = buckets.invalidateAll()
 
     private fun refill(key: K, now: Instant): Bucket {
         val bucket = buckets.get(key) { Bucket(limit.toDouble(), now) }
         val elapsed = Duration.between(bucket.lastRefill, now)
         if (elapsed > Duration.ZERO) {
-            val perMilli = limit.toDouble() / period.toMillis()
-            bucket.tokens = (bucket.tokens + elapsed.toMillis() * perMilli).coerceAtMost(limit.toDouble())
+            val fraction = (elapsed.seconds + elapsed.nano / 1e9) / (period.seconds + period.nano / 1e9)
+            bucket.tokens = (bucket.tokens + fraction * limit).coerceAtMost(limit.toDouble())
             bucket.lastRefill = now
         }
         return bucket

@@ -5,6 +5,7 @@ package dev.roxandi.sentinel.core.config
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicReference
 import java.time.Duration
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -17,6 +18,60 @@ class ConfigLoaderTest {
 
     @TempDir
     lateinit var dir: Path
+
+    @Test
+    fun `reload retains startup settings across repeated reloads while live policy changes`() {
+        val loader = ConfigLoader(dir)
+        loader.installDefaults()
+        val active = AtomicReference(SentinelConfig())
+        write("""
+            debug: true
+            storage: {file: other.db}
+            authentication: {waiting-server: another, challenge-timeout: 50s}
+            security:
+              rate-limits:
+                per-player: {requests: 8}
+                prompt-cooldown: 4s
+            metrics: {enabled: true}
+        """)
+        java.nio.file.Files.writeString(dir.resolve("messengers.yml"), "discord: {token: private}")
+        java.nio.file.Files.writeString(dir.resolve("lang/en.yml"), "prefix: custom")
+        val first = loader.reload(active)
+        assertEquals(listOf("debug", "authentication", "security"), first.applied)
+        assertEquals(setOf("storage", "authentication.waiting-server", "security.rate-limits.per-player",
+            "metrics", "messengers.yml", "lang/"), first.pending.toSet())
+        assertEquals("sentinel.db", active.get().storage.file)
+        assertEquals(null, active.get().authentication.waitingServer)
+        assertEquals(Duration.ofSeconds(50), active.get().authentication.challengeTimeout)
+        assertEquals(Duration.ofSeconds(4), active.get().security.rateLimits.promptCooldown)
+        assertEquals(3, active.get().security.rateLimits.perPlayer.requests)
+        val repeated = loader.reload(active)
+        assertTrue(repeated.applied.isEmpty())
+        assertEquals(first.pending, repeated.pending)
+        write("debug: false")
+        val roles = AtomicReference(RolesConfig())
+        java.nio.file.Files.writeString(dir.resolve("roles.yml"), "groups: [")
+        assertTrue(loader.reload(active, roles).problems.isNotEmpty())
+        assertTrue(active.get().debug)
+        assertEquals(first.pending, loader.pending)
+        java.nio.file.Files.writeString(dir.resolve("roles.yml"), "sync-interval: 2h")
+        assertEquals(listOf("debug", "authentication", "security", "roles.yml"), loader.reload(active, roles).applied)
+        assertEquals(SentinelConfig(), active.get())
+        assertEquals(Duration.ofHours(2), roles.get().syncInterval)
+        assertEquals(listOf("messengers.yml", "lang/"), loader.pending)
+    }
+
+    @Test
+    fun `channel order cannot contradict the active disabled list`() {
+        val disabled = setOf(dev.roxandi.sentinel.api.ChannelId.DISCORD)
+        val original = SentinelConfig(channels = ChannelsConfig(disabled = disabled))
+        val next = SentinelConfig(channels = ChannelsConfig(order = original.channels.order - disabled))
+        val pending = mutableListOf<String>()
+        val active = original.liveChanges(next, pending)
+        assertEquals(original, active)
+        assertTrue(active.validate().isEmpty())
+        assertEquals(listOf("channels.disabled", "channels.order"), pending)
+    }
 
     @Test
     fun `bundled defaults load and validate`() {

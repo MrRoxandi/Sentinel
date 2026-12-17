@@ -10,6 +10,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicReference
 import org.spongepowered.configurate.ConfigurationNode
 import org.spongepowered.configurate.yaml.NodeStyle
 import org.spongepowered.configurate.yaml.YamlConfigurationLoader
@@ -34,6 +35,35 @@ class ConfigLoader(
     private val classLoader: ClassLoader = ConfigLoader::class.java.classLoader,
 ) {
 
+    private var startup = emptyMap<String, String?>()
+    @Volatile
+    var pending: List<String> = emptyList()
+        private set
+
+    @Synchronized
+    fun reload(active: AtomicReference<SentinelConfig>, roles: AtomicReference<RolesConfig>? = null): ReloadReport {
+        val result = load()
+        val next = result.config
+        if (!result.ok || next == null) return ReloadReport(result.problems)
+        val rules = roles?.let { RolesConfigLoader(dataDir).load() }
+        if (rules != null && !rules.ok) return ReloadReport(rules.problems)
+        val current = active.get()
+        val restart = mutableListOf<String>()
+        val live = current.liveChanges(next, restart)
+        val files = startupFiles(dataDir)
+        if (files["messengers.yml"] != startup["messengers.yml"]) restart.add("messengers.yml")
+        if (files.filterKeys { it.startsWith("lang/") } != startup.filterKeys { it.startsWith("lang/") }) restart.add("lang/")
+        val applied = buildList {
+            addAll(current.changedSections(live))
+            if (rules != null && rules.config != roles.get()) add("roles.yml")
+        }
+        active.set(live)
+        if (rules != null) roles.set(rules.config)
+        dev.roxandi.sentinel.core.log.Log.debugEnabled = live.debug
+        pending = restart
+        return ReloadReport(applied = applied, pending = restart)
+    }
+
     /** Writes the bundled defaults to [dataDir] when they are absent; never overwrites. */
     fun installDefaults() {
         copyResource("config.yml", dataDir.resolve("config.yml"))
@@ -43,6 +73,7 @@ class ConfigLoader(
         copyResource("roles.yml", dataDir.resolve("roles.yml"))
         copyResource("lang/en.yml", dataDir.resolve("lang/en.yml"))
         copyResource("lang/ru.yml", dataDir.resolve("lang/ru.yml"))
+        if (startup.isEmpty()) startup = startupFiles(dataDir)
     }
 
     fun load(): ConfigLoadResult {
@@ -59,7 +90,7 @@ class ConfigLoader(
                 .build()
                 .load()
         } catch (e: IOException) {
-            return ConfigLoadResult(null, listOf(ConfigProblem("config.yml", "cannot be read: ${e.message}")))
+            return ConfigLoadResult(null, listOf(ConfigProblem("config.yml", "cannot be read: ${e.javaClass.simpleName}")))
         }
 
         val reader = Reader(root)

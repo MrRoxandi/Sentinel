@@ -49,6 +49,18 @@ class PromptServiceTest {
     )
 
     @Test
+    fun `delivery timeout is counted separately from a normal failure`() = runTest {
+        val metrics = dev.roxandi.sentinel.core.metrics.Metrics()
+        val sender = PromptService(registry, links, NoJournal, { SentinelConfig() }, metrics = metrics)
+        registry.register(FakeChannel(ChannelId.TELEGRAM, slow = true))
+        registry.register(FakeChannel(ChannelId.DISCORD, failures = 5))
+        links.add(ChannelId.TELEGRAM)
+        links.add(ChannelId.DISCORD)
+        assertFalse(sender.send(challenge).reachable)
+        assertEquals(1L, metrics.count("sentinel_timeouts_delivery_total"))
+    }
+
+    @Test
     fun `a failing call is retried until it goes through`() = runTest {
         val flaky = FakeChannel(ChannelId.TELEGRAM, failures = 2)
         registry.register(flaky)
@@ -85,7 +97,7 @@ class PromptServiceTest {
         assertEquals(listOf(ChannelId.TELEGRAM), report.failed)
     }
 
-    private class FakeChannel(override val id: ChannelId, private val failures: Int = 0) : AuthChannel {
+    private class FakeChannel(override val id: ChannelId, private val failures: Int = 0, val slow: Boolean = false) : AuthChannel {
         var calls = 0
         override val capabilities = setOf(Capability.PUSH_APPROVAL)
         override val linking = LinkingFlow.CodeFromGame("link")
@@ -95,6 +107,7 @@ class PromptServiceTest {
 
         override suspend fun deliver(to: ChannelAccount, prompt: LoginPrompt): DeliveryRef {
             calls++
+            if (slow) kotlinx.coroutines.delay(60_000)
             if (calls <= failures) throw IOException("blocked")
             return DeliveryRef("msg-$calls")
         }

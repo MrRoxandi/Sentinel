@@ -24,6 +24,7 @@ curl http://127.0.0.1:9100/metrics
 | `sentinel_prompt_delivery_millis` | summary | Time spent handing a card to the channels |
 | `sentinel_prompt_failures_total` | counter | Linked channels that got no card after all retries |
 | `sentinel_decisions_<outcome>_total` | counter | Player decisions: `approved`, `denied`, `banned`, `expired`, `cancelled`, `disconnected` |
+| `sentinel_timeouts_<stage>_total` | counter | `channel` startup, `delivery` per card, `gate` waiting for a verdict, `challenge` waiting for the player, `approval` waiting for the second admin, `grant` waiting for session persistence, `setup` waiting for an enrollment code, or `dialog` Paper's outer deadline |
 | `sentinel_sessions_granted_total` | counter | Sessions actually written to storage |
 | `sentinel_login_confirm_millis` | summary | Time from the card being created until the session is granted |
 
@@ -36,8 +37,9 @@ Prometheus scrape target.
 - The endpoint is plain HTTP. Put it behind a private network or a reverse proxy with TLS
   when it is not loopback.
 - A failure to bind the port is logged and does not disable the plugin.
-- `sentinel_decisions_*` counts the card outcome; `sentinel_sessions_granted_total` can be
-  lower when the account epoch changed between the decision and the grant.
+- `sentinel_decisions_*` counts closed challenges. Session reuse and policy exemptions
+  do not open a challenge. One login can have multiple delivery timeouts; do not sum stage
+  counters to count players. `/sentinel doctor` prints both breakdowns since startup.
 
 ## bStats
 

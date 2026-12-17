@@ -7,6 +7,7 @@ import dev.roxandi.sentinel.core.locale.Messages
 import dev.roxandi.sentinel.core.model.Challenge
 import dev.roxandi.sentinel.core.model.ConnectionInfo
 import dev.roxandi.sentinel.core.platform.PlatformGate
+import dev.roxandi.sentinel.core.platform.Connections
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -37,8 +38,9 @@ class PaperPlatform(
         val invulnerable: Boolean,
     )
 
+    override val connections = Connections()
     private val saved = ConcurrentHashMap<UUID, Saved>()
-    private val frozen = ConcurrentHashMap.newKeySet<UUID>()
+    private val frozen = ConcurrentHashMap<UUID, UUID>()
 
     /** A connection held before it enters the world, see [PaperDialogGate]. */
     class Waiting(val show: (Challenge) -> Unit) {
@@ -48,18 +50,24 @@ class PaperPlatform(
 
     val waiting = ConcurrentHashMap<UUID, Waiting>()
 
-    fun markPending(player: UUID) {
-        frozen += player
+    override fun forget(conn: ConnectionInfo) {
+        frozen.remove(conn.playerId.value, conn.connectionId)
+        saved.remove(conn.connectionId)
+        waiting.remove(conn.connectionId)?.outcome?.complete(Component.empty())
     }
 
-    fun isFrozen(player: UUID): Boolean = player in frozen
+    fun markPending(conn: ConnectionInfo) = synchronized(connections) {
+        if (connections.active(conn)) frozen[conn.playerId.value] = conn.connectionId
+    }
+
+    fun isFrozen(player: UUID): Boolean = frozen.containsKey(player)
 
     override suspend fun hold(challenge: Challenge) {
-        val uuid = challenge.connection.playerId.value
-        waiting[uuid]?.let { return it.show(challenge) }
-        onPlayer(uuid) { player ->
-            saved.putIfAbsent(uuid, Saved(player.location.clone(), player.gameMode, player.allowFlight, player.isFlying, player.isInvulnerable))
-            frozen += uuid
+        val conn = challenge.connection
+        waiting[conn.connectionId]?.let { return it.show(challenge) }
+        onPlayer(conn) { player ->
+            if (frozen[player.uniqueId] != conn.connectionId) return@onPlayer
+            saved.putIfAbsent(conn.connectionId, Saved(player.location.clone(), player.gameMode, player.allowFlight, player.isFlying, player.isInvulnerable))
             player.gameMode = GameMode.ADVENTURE
             player.allowFlight = true
             player.isFlying = true
@@ -76,14 +84,13 @@ class PaperPlatform(
     }
 
     override suspend fun release(conn: ConnectionInfo) {
-        val uuid = conn.playerId.value
-        frozen -= uuid
-        waiting[uuid]?.let {
+        frozen.remove(conn.playerId.value, conn.connectionId)
+        waiting[conn.connectionId]?.let {
             it.outcome.complete(null)
             return
         }
-        onPlayer(uuid) { player ->
-            val state = saved.remove(uuid) ?: return@onPlayer
+        onPlayer(conn) { player ->
+            val state = saved.remove(conn.connectionId) ?: return@onPlayer
             player.removePotionEffect(PotionEffectType.BLINDNESS)
             player.gameMode = state.mode
             player.allowFlight = state.allowFlight
@@ -94,30 +101,31 @@ class PaperPlatform(
     }
 
     override suspend fun kick(conn: ConnectionInfo, message: Component) {
-        frozen -= conn.playerId.value
-        saved.remove(conn.playerId.value)
-        waiting[conn.playerId.value]?.let {
+        saved.remove(conn.connectionId)
+        waiting[conn.connectionId]?.let {
             it.outcome.complete(message)
             return
         }
-        onPlayer(conn.playerId.value) { it.kick(message) }
+        onPlayer(conn) { it.kick(message) }
     }
 
     override suspend fun tell(conn: ConnectionInfo, message: Component) {
         // The dialog of a waiting connection has its own code field.
-        onPlayer(conn.playerId.value) { it.sendMessage(message) }
+        onPlayer(conn) { it.sendMessage(message) }
     }
 
     /**
      * Runs [block] on the thread that owns the player: the main thread on Paper, the player's
      * region on Folia. Returns without running it when the player is gone.
      */
-    private suspend fun onPlayer(uuid: UUID, block: (Player) -> Unit) {
-        val player = plugin.server.getPlayer(uuid) ?: return
+    private suspend fun onPlayer(conn: ConnectionInfo, block: (Player) -> Unit) {
+        val player = plugin.server.getPlayer(conn.playerId.value) ?: return
         val done = CompletableDeferred<Result<Unit>>()
         player.scheduler.run(
             plugin,
-            { done.complete(runCatching { block(player) }) },
+            { done.complete(runCatching {
+                if (connections.get(player.uniqueId, player)?.connectionId == conn.connectionId) block(player)
+            }) },
             { done.complete(Result.success(Unit)) },
         ) ?: return
         done.await().getOrThrow()

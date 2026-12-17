@@ -30,10 +30,10 @@ An account with a link can change links only after the current login is confirme
 
 | Command | Effect |
 | --- | --- |
-| `/sentinel reload` | Validate and apply the configuration. |
+| `/sentinel reload` | Validate and report [live changes and pending restarts](../configuration/config.md#what-a-reload-applies). |
 | `/sentinel debug [on\|off]` | Toggle the [debug log](logging.md) until the next reload. |
 | `/sentinel status` | Storage, channel states, tracked players. |
-| `/sentinel doctor` | Check the whole setup, see below. |
+| `/sentinel doctor [export]` | Check active components, or print a compact support report. |
 | `/sentinel info <player>` | Links and sessions of a player. |
 | `/sentinel revoke <player>` | Revoke every session. |
 | `/sentinel audit <player>` | Recent audit events. |
@@ -64,7 +64,24 @@ a hint how to fix it:
 - Paper: whether the login dialog is available (1.21.7+);
 - detected LimboAuth or AuthMe, and an offline-mode server that has neither.
 
-Paste its output into bug reports.
+Use **`/sentinel doctor export`** for bug reports. Copy the output from chat or console.
+It contains stable codes, severity and aggregate counts since startup. It omits free-form
+values, including exception messages, addresses, tokens, account identifiers and recovery
+data. It uses the same permission as doctor and sends nothing to an external service.
+
+| Codes | What to check |
+| --- | --- |
+| `SEN_DATABASE_OK`, `SEN_DATABASE_FAILED` | Live account query against the active storage pool. |
+| `SEN_AUTH_ENABLED`, `SEN_AUTH_DISABLED`, `SEN_POLICY_ALLOW`, `SEN_FOUR_EYES` | Gate switch, fail-open rules and second-approval prerequisites. Enabled alone does not guarantee delivery. |
+| `SEN_TOKEN_MISSING`, `SEN_CHANNEL_MISSING`, `SEN_CHANNEL_DOWN`, `SEN_CHANNEL_OK`, `SEN_OBSERVATION` | Credentials, registration, channel readiness and an empty registry. Recheck after startup. |
+| `SEN_CLUSTER_LEADER`, `SEN_CLUSTER_FOLLOWER` | Bots are expected on the current leader. |
+| `SEN_HOLD_LIMBO`, `SEN_HOLD_BACKEND`, `SEN_HOLD_MISSING` | Velocity holding route. Backend registration does not prove reachability. |
+| `SEN_DIALOG_OK`, `SEN_DIALOG_FALLBACK` | Paper dialog eligibility or in-world freeze. |
+| `SEN_FORWARDING_OK`, `SEN_FORWARDING_NONE`, `SEN_INTEGRATION_READY`, `SEN_OFFLINE_UNPROTECTED` | Forwarding and primary login integration. |
+| `SEN_GEOIP_OK`, `SEN_GEOIP_MISSING` | Country database when country challenges are enabled. |
+| `SEN_METRICS_OK`, `SEN_METRICS_DOWN` | Whether the enabled metrics listener started. |
+| `SEN_RESTART_REQUIRED` | The last valid reload left startup settings pending. Run regular doctor locally for paths. |
+| `SEN_OUTCOMES`, `SEN_TIMEOUTS` | [Challenge outcomes and timeout stages](../features/metrics.md), even with the HTTP endpoint disabled. |
 
 ### Moving to another database
 

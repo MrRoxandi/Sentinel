@@ -6,6 +6,7 @@ package dev.roxandi.sentinel.paper
 import dev.roxandi.sentinel.core.model.ConnectionInfo
 import dev.roxandi.sentinel.core.model.PlayerId
 import io.papermc.paper.event.player.AsyncChatEvent
+import java.net.InetSocketAddress
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.launch
@@ -24,13 +25,30 @@ import org.bukkit.event.player.PlayerQuitEvent
 
 class PaperGateListener(private val plugin: SentinelPaperPlugin) : Listener {
 
-    val connections = ConcurrentHashMap<UUID, ConnectionInfo>()
+    private val configured = ConcurrentHashMap<UUID, Pair<InetSocketAddress, ConnectionInfo>>()
+
+    fun configured(address: InetSocketAddress, conn: ConnectionInfo) {
+        val handoff = address to conn
+        synchronized(plugin.core.connections) {
+            if (!plugin.core.connections.active(conn)) return
+            configured[conn.playerId.value] = handoff
+        }
+        plugin.scope.launch {
+            kotlinx.coroutines.delay(30_000)
+            if (configured.remove(conn.playerId.value, handoff)) plugin.core.onDisconnect(conn)
+        }
+    }
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun onJoin(event: PlayerJoinEvent) {
-        if (!plugin.config().authentication.enabled) return
         val player = event.player
-        if (plugin.core.isVerified(PlayerId(player.uniqueId))) return
+        synchronized(plugin.core.connections) {
+            val handoff = configured.remove(player.uniqueId)
+            if (handoff != null && handoff.first == player.address && plugin.core.connections.active(handoff.second)) {
+                plugin.core.track(player, handoff.second)
+                if (plugin.core.isVerified(handoff.second.playerId)) return
+            }
+        }
         val conn = ConnectionInfo(
             connectionId = UUID.randomUUID(),
             playerId = PlayerId(player.uniqueId),
@@ -40,23 +58,23 @@ class PaperGateListener(private val plugin: SentinelPaperPlugin) : Listener {
             clientBrand = null,
             clientLocale = player.locale().language,
         )
-        connections[player.uniqueId] = conn
+        plugin.core.track(player, conn)
+        if (!plugin.config().authentication.enabled) return
         plugin.scope.launch {
             var waited = 0
-            while (!plugin.core.isPrimaryAuthenticated(PlayerId(player.uniqueId)) && waited < 300) {
+            while (plugin.core.connections.active(conn) && !plugin.core.isPrimaryAuthenticated(conn.playerId) && waited < 300) {
                 kotlinx.coroutines.delay(1_000)
                 waited++
             }
-            if (!plugin.core.isPrimaryAuthenticated(PlayerId(player.uniqueId))) return@launch
-            plugin.platform.markPending(player.uniqueId)
+            if (!plugin.core.connections.active(conn) || !plugin.core.isPrimaryAuthenticated(conn.playerId)) return@launch
+            plugin.platform.markPending(conn)
             runCatching { plugin.core.gate(conn) }
         }
     }
 
     @EventHandler
     fun onQuit(event: PlayerQuitEvent) {
-        val conn = connections.remove(event.player.uniqueId) ?: return
-        plugin.scope.launch { plugin.core.onDisconnect(conn) }
+        plugin.core.connections.get(event.player.uniqueId, event.player)?.let(plugin.core::onDisconnect)
     }
 
     @EventHandler

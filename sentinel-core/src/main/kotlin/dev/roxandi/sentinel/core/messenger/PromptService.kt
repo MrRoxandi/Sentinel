@@ -15,6 +15,7 @@ import dev.roxandi.sentinel.api.PromptOutcome
 import dev.roxandi.sentinel.api.channel.AuthChannel
 import dev.roxandi.sentinel.api.channel.Capability
 import dev.roxandi.sentinel.core.config.SentinelConfig
+import dev.roxandi.sentinel.core.metrics.Metrics
 import dev.roxandi.sentinel.core.model.Challenge
 import dev.roxandi.sentinel.core.net.Networks
 import dev.roxandi.sentinel.core.port.LinksPort
@@ -69,6 +70,7 @@ class PromptService(
     private val journal: PromptsPort,
     private val config: () -> SentinelConfig,
     private val clock: Clock = Clock.systemUTC(),
+    private val metrics: Metrics = Metrics(),
     private val localeOf: suspend (dev.roxandi.sentinel.core.model.PlayerId) -> String? = { null },
 ) {
     private val delivered = ConcurrentHashMap<ChallengeId, List<Delivery>>()
@@ -113,7 +115,10 @@ class PromptService(
             } else {
                 async {
                     val account = ChannelAccount(link.channel, link.externalId)
-                    withTimeoutOrNull(DELIVERY_TIMEOUT_MS) { deliverWithRetry(channel, account, prompt) }
+                    var completed = false
+                    withTimeoutOrNull(DELIVERY_TIMEOUT_MS) {
+                        deliverWithRetry(channel, account, prompt).also { completed = true }
+                    }.also { if (!completed) metrics.inc("sentinel_timeouts_delivery_total") }
                         ?.let { Delivery(link.channel, account, it, prompt) }
                         .also { Log.debug("prompt") { "${prompt.player} ${link.channel} delivered=${it != null}" } }
                 }

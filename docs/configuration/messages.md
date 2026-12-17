@@ -162,7 +162,7 @@ commands, so restart the proxy to apply.
 2. Translate the values, keep the keys and placeholders.
 3. Set `localization.default-locale: <locale>` or give players the locale through their
    client/account.
-4. Restart or reload; a missing key falls back to English.
+4. Restart the server or proxy to load language files; a missing key falls back to English.
 
 Keep `<prefix>` only where you want the server prefix; card fields and button labels
 usually do not need it.
