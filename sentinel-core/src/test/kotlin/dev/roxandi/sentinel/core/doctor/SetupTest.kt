@@ -104,11 +104,18 @@ class SetupTest {
     fun `both shipped locales show a safe environment reference and plain test text`(@TempDir dir: Path) = runTest {
         val messages = MessageLoader.load(dir)
         bots = MessengersConfig()
-        val step = setup("discord")
         for (locale in listOf("en", "ru")) {
             assertTrue(messages.plain(locale, "command.usage.admin").contains("setup"))
-            val guidance = messages.render(locale, step.key, step.placeholders).toString()
-            assertTrue(guidance.contains("\${SENTINEL_DISCORD_TOKEN}"))
+            for ((channel, fields) in mapOf(
+                "discord" to listOf("guilds", "allowed-guilds"),
+                "telegram" to listOf("bot-username", "@"),
+                "vk" to listOf("group-id"),
+            )) {
+                val step = setup(channel)
+                val guidance = messages.render(locale, step.key, step.placeholders).toString()
+                assertTrue(guidance.contains("\${SENTINEL_${channel.uppercase()}_TOKEN}"))
+                for (field in fields) assertTrue(guidance.contains(field), "$locale: missing $field")
+            }
             val text = messages.plain(locale, "setup.message")
             assertTrue(text.contains(if (locale == "en") "test" else "тест", ignoreCase = true))
         }

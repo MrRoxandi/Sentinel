@@ -20,10 +20,11 @@
 
 1. Установите плагин по инструкции для своей платформы. В [messengers.yml](docs/configuration/messengers.md)
    вместо примеров укажите ID своих серверов Discord (`guilds`, `allowed-guilds`) или сообщества VK
-   (`group-id`). После перезапуска проверьте бота через
-   [`/sentinel setup`](docs/administration/commands.md#messenger-setup) и выполните `sentinel doctor` в консоли.
-2. Привяжите мессенджер тестового администратора через `/link` и сохраните резервные коды
-   офлайн **до** включения обязательной проверки.
+   (`group-id`). Для прямых ссылок в Telegram укажите в `bot-username` имя своего бота
+   без `@`. После перезапуска проверьте бота (например,
+   [`/sentinel setup telegram`](docs/administration/commands.md#messenger-setup)) и выполните `sentinel doctor` в консоли.
+2. Привяжите тот же мессенджер к учётной записи тестового администратора (например,
+   `/link telegram`) и сохраните резервные коды офлайн **до** включения обязательной проверки.
 3. [Включите защиту только для сотрудников](docs/getting-started/staff-rollout.md), отзовите
    тестовые сессии и войдите снова. Администратор должен получить запрос, обычный игрок — нет.
 4. [Проверьте восстановление доступа через консоль](docs/administration/commands.md#emergency-access),

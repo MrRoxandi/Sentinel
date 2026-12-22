@@ -40,7 +40,11 @@ messages from the server.
 
 ## telegram
 
-Create a bot with [@BotFather](https://t.me/BotFather).
+Create a bot with [@BotFather](https://t.me/BotFather). For deep links, set
+`telegram.bot-username` to your bot's username without `@`. Sentinel checks it
+against the username returned by `getMe` at startup, ignoring case. If either
+name is missing or they differ, `/link telegram` shows only the code. Send
+`/link <code>` in a private chat with your bot.
 
 | Key | Default | Meaning |
 | --- | --- | --- |

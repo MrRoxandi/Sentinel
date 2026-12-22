@@ -46,8 +46,9 @@ that a specific private chat receives cards.
    HTTPS and `telegram.api-url`. Unauthorized: [rotate the credential](maintenance.md#credential-rotation).
    Polling conflict: remove the previous webhook or stop the other bot process.
    For Discord check guild membership, Server Members intent and DM permissions.
-3. Correct `bot-username` without `@` if only the deep link fails. Restart the
-   service, repeat doctor, `/help`, and a fresh linked login.
+3. If `/link telegram` shows only a code, check that `bot-username` matches the
+   token's bot username without `@`. Restart after correcting it. You can also
+   send `/link <code>` privately to your bot.
 
 ## Observation versus enforcement
 

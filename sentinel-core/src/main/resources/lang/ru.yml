@@ -269,7 +269,7 @@ setup:
   choose: "<prefix><gray>Выберите бота: /sentinel setup discord, /sentinel setup telegram или /sentinel setup vk. Никогда не вводите здесь токен."
   usage: "<prefix><red>Использование: /sentinel setup [discord|telegram|vk] [test]. Не вводите токен или получателя."
   disabled: "<prefix><yellow>В config.yml добавьте <channel> в channels.order и уберите из channels.disabled. Перезапустите сервер и повторите /sentinel setup <channel>."
-  configure: "<prefix><yellow>В messengers.yml включите <channel> и укажите <env> в <channel>.token. Задайте переменную в окружении службы, перезапустите сервер и повторите /sentinel setup <channel>."
+  configure: "<prefix><yellow>В messengers.yml включите <channel> и укажите <env> в <channel>.token.<newline>Discord: укажите ID своих серверов в guilds и allowed-guilds. Telegram: для прямых ссылок укажите имя бота без @ в bot-username. VK: укажите ID сообщества в group-id.<newline>Задайте переменную в окружении службы, перезапустите сервер и повторите /sentinel setup <channel>."
   unavailable: "<prefix><yellow>Бот <channel> не готов отправлять уведомления. Выполните /sentinel doctor, проверьте токен, права и журнал запуска на узле с ботом."
   console: "<prefix><green>Бот <channel> готов. В игре при необходимости выполните /link <channel>, затем /sentinel setup <channel> test."
   link: "<prefix><gray>Бот <channel> готов. Выполните /link <channel> и завершите привязку через бота. Затем выполните /sentinel setup <channel> test."

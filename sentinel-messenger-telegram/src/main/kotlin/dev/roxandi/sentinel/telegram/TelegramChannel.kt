@@ -32,6 +32,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+internal fun telegramLinking(configured: String, username: String?) = LinkingFlow.CodeFromGame(
+    instructionKey = "link.code",
+    deepLink = if (!username.isNullOrBlank() && username.equals(configured, ignoreCase = true)) {
+        { code -> "https://t.me/$username?start=$code" }
+    } else null,
+)
+
 /**
  * Telegram Bot API channel: long polling, inline login cards and self-service commands.
  *
@@ -49,14 +56,10 @@ class TelegramChannel(
         Capability.NOTIFICATIONS,
         Capability.SELF_SERVICE,
     )
-    override val linking: LinkingFlow = LinkingFlow.CodeFromGame(
-        instructionKey = "link.code",
-        deepLink = if (settings.botUsername.isBlank()) {
-            null
-        } else {
-            { code -> "https://t.me/${settings.botUsername}?start=$code" }
-        },
-    )
+    private val manualLinking = telegramLinking(settings.botUsername, null)
+    @Volatile
+    override var linking: LinkingFlow = manualLinking
+        private set
 
     private val _status = MutableStateFlow(ChannelStatus.CONNECTING)
     override fun status(): ChannelStatus = _status.value
@@ -68,15 +71,17 @@ class TelegramChannel(
     private var poller: Job? = null
 
     override suspend fun start(ctx: ChannelContext) {
+        linking = manualLinking
         context = ctx
         if (!settings.enabled || settings.token.isBlank()) {
             _status.value = ChannelStatus.DOWN
             return
         }
         try {
-            api.getMe()
+            val bot = api.getMe()
             api.deleteWebhook()
             api.setMyCommands(commands())
+            linking = telegramLinking(settings.botUsername, bot.username)
             _status.value = ChannelStatus.READY
             poller = ctx.scope.launch { poll(ctx) }
         } catch (e: Exception) {
@@ -89,6 +94,7 @@ class TelegramChannel(
     override suspend fun stop() {
         poller?.cancel()
         poller = null
+        linking = manualLinking
         _status.value = ChannelStatus.DOWN
     }
 

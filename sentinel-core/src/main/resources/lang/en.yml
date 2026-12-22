@@ -229,7 +229,7 @@ setup:
   choose: "<prefix><gray>Choose a bot: /sentinel setup discord, /sentinel setup telegram or /sentinel setup vk. Never enter a token here."
   usage: "<prefix><red>Usage: /sentinel setup [discord|telegram|vk] [test]. Do not enter a token or recipient."
   disabled: "<prefix><yellow>In config.yml, include <channel> in channels.order and remove it from channels.disabled. Restart and run /sentinel setup <channel> again."
-  configure: "<prefix><yellow>In messengers.yml, enable <channel> and set <channel>.token to <env>. Set the variable in the service environment, restart and run /sentinel setup <channel> again."
+  configure: "<prefix><yellow>In messengers.yml, enable <channel> and set <channel>.token to <env>.<newline>Discord: set your server IDs in guilds and allowed-guilds. Telegram: set bot-username without @ for deep links. VK: set your community ID in group-id.<newline>Set the variable in the service environment, restart and run /sentinel setup <channel> again."
   unavailable: "<prefix><yellow>The <channel> bot is not ready for notifications. Run /sentinel doctor and check the bot credentials, permissions and startup log on the node running the bot."
   console: "<prefix><green>The <channel> bot is ready. In game, use /link <channel> if needed, then /sentinel setup <channel> test."
   link: "<prefix><gray>The <channel> bot is ready. Use /link <channel> and finish linking with the bot. Then run /sentinel setup <channel> test."

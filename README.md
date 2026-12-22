@@ -18,9 +18,11 @@ Have a bot, a test admin and independent console access ready.
 
 1. Follow the platform steps above. In [messengers.yml](docs/configuration/messengers.md),
    replace the example Discord server IDs (`guilds`, `allowed-guilds`) or VK community ID
-   (`group-id`) with your own. After restart, check the bot with
-   [`/sentinel setup`](docs/administration/commands.md#messenger-setup) and run `sentinel doctor` in the console.
-2. Link the test admin with `/link` and save recovery codes offline **before** requiring 2FA.
+   (`group-id`) with your own. For Telegram deep links, set `bot-username` to your bot's
+   username without `@`. After restart, check your bot (for example,
+   [`/sentinel setup telegram`](docs/administration/commands.md#messenger-setup)) and run `sentinel doctor` in the console.
+2. Link the test admin with the same messenger (for example, `/link telegram`) and save
+   recovery codes offline **before** requiring 2FA.
 3. [Enable staff-only protection](docs/getting-started/staff-rollout.md), clear the test
    sessions and reconnect. The admin should need approval; an ordinary player should not.
 4. [Rehearse console recovery](docs/administration/commands.md#emergency-access) before adding more staff.

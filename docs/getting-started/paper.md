@@ -38,8 +38,8 @@ console, LuckPerms for Bukkit, two non-op accounts and a private test server.
 ## First link
 
 1. In Minecraft run `/link telegram`. In the private chat with your own bot send
-   `/link <code>` using the displayed code within five minutes, or use the provided
-   deep link and tap Start. Never share the code.
+   `/link <code>` using the displayed code within five minutes. If a deep link is
+   available, you can open it and tap Start instead. Never share the code.
 2. Check the success reply and `/2fa` in game. Store the six one-use recovery codes
    offline. Do not include them in logs or screenshots.
 

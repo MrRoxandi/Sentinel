@@ -41,6 +41,9 @@ All notable changes to Sentinel are documented here. The format follows
 
 ### Fixed
 
+- Telegram linking codes could be sent to an example bot. Deep links now require
+  `telegram.bot-username` to match the connected bot. Set your bot's username
+  without `@` and restart, or keep using manual codes.
 - A config.yml without `authentication.failure-policy.messengers` failed to load.
 - A role condition comparing a placeholder with a non-numeric value aborted the role sync.
 - Migrations on PostgreSQL and MariaDB released the schema lock before committing, so a
