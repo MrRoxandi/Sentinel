@@ -36,6 +36,7 @@ class SetupTest {
     private val player = PlayerId(UUID.randomUUID())
     private val link = LinkRecord(UUID.randomUUID(), player, ChannelId.DISCORD, "42", "Alice", true, Instant.EPOCH)
     private var links = listOf(link)
+    private var locale: suspend (PlayerId) -> String = { "ru" }
     private var lookup: suspend (PlayerId) -> List<LinkRecord> = {
         assertEquals(player, it)
         links
@@ -67,12 +68,13 @@ class SetupTest {
     }
 
     private suspend fun setup(vararg args: String, caller: PlayerId? = player) = Setup.run(
-        args.toList(), caller, config, bots, registry, { held }, lookup, { "ru" },
+        args.toList(), caller, config, bots, registry, { held }, lookup, locale,
     )
 
     @Test
     fun `only explicit test after one built-in messenger can request a message`() = runTest {
         register()
+        locale = { error("Inspection should not read the account locale") }
         assertEquals("setup.choose", setup().key)
         for (invalid in listOf("test", "totp", "other:bot", "discord 42", "discord test Bob", "discord test test")) {
             assertEquals(ChannelMessage("setup.usage"), setup(*invalid.split(" ").toTypedArray()))
@@ -146,6 +148,17 @@ class SetupTest {
             links
         }
         assertEquals("waiting.command-blocked", setup("discord", "test").key)
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test
+    fun `unlink during locale lookup prevents sending to the former recipient`() = runTest {
+        register()
+        locale = {
+            links = emptyList()
+            "ru"
+        }
+        assertEquals("setup.link", setup("discord", "test").key)
         assertTrue(sent.isEmpty())
     }
 

@@ -56,6 +56,8 @@ internal object Setup {
 
         return try {
             withTimeoutOrNull(TIMEOUT_MS) {
+                // Resolve the locale before taking the link snapshot: the player can unlink during lookup.
+                val testLocale = if (test) Locale.forLanguageTag(locale(player)) else null
                 val link = links(player).singleOrNull { it.player == player && it.channel == id }
                     ?: return@withTimeoutOrNull reply("link")
                 val peer = link.externalId.toLongOrNull()
@@ -65,7 +67,7 @@ internal object Setup {
                 if (!link.notify) return@withTimeoutOrNull reply("muted")
                 if (!test) return@withTimeoutOrNull reply("ready")
 
-                val message = ChannelMessage("setup.message", locale = Locale.forLanguageTag(locale(player)))
+                val message = ChannelMessage("setup.message", locale = testLocale)
                 currentCoroutineContext().ensureActive()
                 if (held(player)) return@withTimeoutOrNull ChannelMessage("waiting.command-blocked")
                 val channel = ready() ?: return@withTimeoutOrNull reply("unavailable")
