@@ -44,17 +44,4 @@ Prometheus scrape target.
   do not open a challenge. One login can have multiple delivery timeouts; do not sum stage
   counters to count players. `/sentinel doctor` prints both breakdowns since startup.
 
-## bStats
-
-Independently of the Prometheus endpoint, Sentinel reports an anonymous server count to
-[bStats](https://bstats.org): Java, platform and Sentinel versions, player count and the
-storage type. Nothing about players, accounts or links is sent. Turn it off with
-
-```yaml
-metrics:
-  bstats: false
-```
-
-in `config.yml` (restart), or for every plugin in `plugins/bStats/config.yml`.
-
 Next: [compare counters with the login logs](../administration/logging.md#while-running).

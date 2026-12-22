@@ -62,6 +62,20 @@ class ConfigLoaderTest {
     }
 
     @Test
+    fun `legacy bStats settings leave Prometheus intact and require no restart`() {
+        val loader = ConfigLoader(dir)
+        loader.installDefaults()
+        write("metrics: {bstats: true, enabled: true, port: 9200}")
+        val active = AtomicReference(loader.load().config!!)
+        assertEquals(MetricsConfig(enabled = true, port = 9200), active.get().metrics)
+
+        write("metrics: {bstats: false, enabled: true, port: 9200}")
+        val report = loader.reload(active)
+        assertTrue(report.problems.isEmpty(), report.problems.toString())
+        assertTrue(report.pending.isEmpty(), report.pending.toString())
+    }
+
+    @Test
     fun `channel order cannot contradict the active disabled list`() {
         val disabled = setOf(dev.roxandi.sentinel.api.ChannelId.DISCORD)
         val original = SentinelConfig(channels = ChannelsConfig(disabled = disabled))

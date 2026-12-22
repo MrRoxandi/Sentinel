@@ -95,7 +95,6 @@ class SentinelVelocityPlugin @Inject constructor(
     val proxy: ProxyServer,
     private val logger: Logger,
     @DataDirectory private val dataDir: Path,
-    private val bstats: org.bstats.velocity.Metrics.Factory,
 ) {
     lateinit var scope: CoroutineScope
         private set
@@ -284,13 +283,6 @@ class SentinelVelocityPlugin @Inject constructor(
                 MetricsServer(core.metrics, cfg.metrics.bind, cfg.metrics.port, cfg.metrics.path)
             }.onFailure { logger.warn("Metrics endpoint failed to start", it) }.getOrNull()
         }
-        if (cfg.metrics.bstats) {
-            runCatching {
-                bstats.make(this, BSTATS_ID).addCustomChart(
-                    org.bstats.charts.SimplePie("storage") { cfg.storage.type.name.lowercase() },
-                )
-            }.onFailure { logger.debug("bStats did not start", it) }
-        }
         core.installApi()
         LimboAuthBridge.detect(proxy, logger)?.let { core.registerIntegration(it) }
         addonManager = AddonManager(dataDir, core)
@@ -460,13 +452,6 @@ class SentinelVelocityPlugin @Inject constructor(
 
 
 }
-
-
-
-
-
-/** bstats.org plugin id of Sentinel-Velocity. */
-private const val BSTATS_ID = 35959
 
 private object NoopRoleGateway : RoleGateway {
     override suspend fun addRole(guildId: String, userId: String, roleId: String) = false

@@ -472,7 +472,6 @@ localization:
   LuckPerms, MiniPlaceholders and LimboAuth are optional dependencies.
 - **Paper**: one self-contained shadow jar with `plugin.yml`. AuthMe
   and PlaceholderAPI are soft dependencies.
-- bStats is relocated in both jars and switched off by `metrics.bstats: false`.
 - [DatabaseCopy](../administration/commands.md#moving-to-another-database) runs outside the server.
   It rejects occupied targets before schema setup, reads pages in a serializable source
   transaction and verifies counts inside one target data transaction. The target owns

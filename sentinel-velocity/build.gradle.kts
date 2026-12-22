@@ -20,7 +20,6 @@ dependencies {
     implementation(project(":sentinel-messenger-telegram"))
     implementation(project(":sentinel-messenger-vk"))
     implementation(libs.kotlinx.coroutines.core)
-    implementation(libs.bstats.velocity)
 
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
@@ -40,7 +39,6 @@ tasks.shadowJar {
     relocate("org.spongepowered.configurate", "dev.roxandi.sentinel.libs.configurate")
     relocate("org.jetbrains.exposed", "dev.roxandi.sentinel.libs.exposed")
     relocate("com.zaxxer.hikari", "dev.roxandi.sentinel.libs.hikari")
-    relocate("org.bstats", "dev.roxandi.sentinel.libs.bstats")
 }
 
 

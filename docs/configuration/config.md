@@ -173,7 +173,6 @@ See [metrics](../features/metrics.md).
 | `bind` | `127.0.0.1` | Local address; non-loopback can expose counters externally. |
 | `port` | `9100` | Available TCP port 1–65535. |
 | `path` | `/metrics` | HTTP scrape path beginning with `/`. |
-| `bstats` | `true` | Submit anonymous server statistics independently of the listener. |
 
 ## channels
 

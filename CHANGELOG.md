@@ -21,7 +21,6 @@ All notable changes to Sentinel are documented here. The format follows
 - PlaceholderAPI placeholders on Paper: `%sentinel_linked%`, `%sentinel_channels%`,
   `%sentinel_session_expires%`, `%sentinel_verified%`.
 - The offline `DatabaseCopy` tool checks the target, copies data atomically and verifies row counts.
-- bStats server count, off with `metrics.bstats: false`.
 - Reproducible jars and SHA-256 sums in releases.
 - Region-aware scheduling in the Paper jar for Folia; player verification is pending.
 - Security policy, threat model, supported versions, Russian README, issue templates.
@@ -30,6 +29,11 @@ All notable changes to Sentinel are documented here. The format follows
 - Login notices: a login through a session from an address it was not last used from
   sends a silent notice to the linked messengers, with an "It wasn't me" button that
   freezes the account (`sessions.notify-new-address`, schema v7).
+
+### Removed
+
+- Paper and Velocity no longer report server counts to bStats. Existing `metrics.bstats`
+  settings are ignored. The optional Prometheus endpoint is unchanged.
 
 ### Fixed
 

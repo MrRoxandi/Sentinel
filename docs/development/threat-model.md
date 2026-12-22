@@ -48,6 +48,5 @@ enter, by asking a messenger account or an authenticator app the player linked e
 | Bot tokens, database password | `messengers.yml`, `config.yml` | Can be `${ENVIRONMENT_VARIABLE}`. Never stored in the database. |
 
 Keep `secret.key` in backups and out of version control: without it TOTP links cannot be
-used. Sentinel sends nothing about players outside the server except the login cards to the
-messengers players linked themselves; [bStats](../features/metrics.md#bstats) receives only
-anonymous server counts.
+used. Sentinel sends login cards to the messengers players linked themselves. The optional
+[Prometheus endpoint](../features/metrics.md) exposes aggregate metrics without player labels.

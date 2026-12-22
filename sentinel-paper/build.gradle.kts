@@ -17,7 +17,6 @@ dependencies {
     implementation(project(":sentinel-messenger-telegram"))
     implementation(project(":sentinel-messenger-vk"))
     implementation(libs.kotlinx.coroutines.core)
-    implementation(libs.bstats.bukkit)
 
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
@@ -31,11 +30,5 @@ tasks.jar {
 tasks.shadowJar {
     mergeServiceFiles()
     archiveFileName = "Sentinel-Paper-${project.version}.jar"
-
-    relocate("org.bstats", "dev.roxandi.sentinel.libs.bstats")
-
-
 }
-
-
 
