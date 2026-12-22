@@ -290,6 +290,16 @@ class SentinelPaperPlugin : JavaPlugin() {
         if (::scope.isInitialized) scope.cancel()
     }
 
+    internal fun setup(source: CommandSender, args: List<String>) {
+        val player = source as? Player
+        val id = player?.let { PlayerId(it.uniqueId) }
+        val locale = player?.locale()?.language
+        scope.launch {
+            val result = core.setup(args, id, locale, messengers)
+            send(source, result.key, result.placeholders)
+        }
+    }
+
     suspend fun diagnose(): List<Finding> = buildList {
         addAll(core.diagnose(messengers))
         addAll(Doctor.runtime(core.metrics, configLoader.pending, config().metrics.enabled, metricsServer != null))

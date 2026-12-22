@@ -251,6 +251,10 @@ class AdminCommand(private val plugin: SentinelVelocityPlugin) : SimpleCommand {
         if (source is Player && plugin.core.isHeld(PlayerId(source.uniqueId))) {
             return plugin.send(source, "waiting.command-blocked")
         }
+        if (sub == "setup") {
+            if (!hasPermission(invocation)) return plugin.send(source, "command.no-permission")
+            return plugin.setup(source, args.drop(1))
+        }
 
         plugin.scope.launch {
             runCatching {

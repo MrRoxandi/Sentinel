@@ -17,7 +17,7 @@ commands:
     permission: sentinel.status
   sentinel:
     description: Sentinel administration
-    usage: /sentinel <reload|debug|status|doctor|revoke|info|ban|unban|bans|audit|freeze|unfreeze|stolen|bypass>
+    usage: /sentinel <reload|debug|status|setup|doctor|revoke|info|ban|unban|bans|audit|freeze|unfreeze|stolen|bypass>
     permission: sentinel.admin
 permissions:
   sentinel.link:

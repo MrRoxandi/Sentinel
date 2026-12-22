@@ -236,6 +236,13 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
     private fun sentinel(sender: CommandSender, args: Array<String>) {
         val sub = args.firstOrNull()?.lowercase()
             ?: return plugin.send(sender, "command.invalid-usage", mapOf("usage" to plugin.plain(sender, "command.usage.admin")))
+        if (sub == "setup") {
+            if (!sender.hasPermission("sentinel.admin")) return plugin.send(sender, "command.no-permission")
+            if (sender is Player && plugin.core.isHeld(PlayerId(sender.uniqueId))) {
+                return plugin.send(sender, "waiting.command-blocked")
+            }
+            return plugin.setup(sender, args.drop(1))
+        }
         if (sender is Player && !sender.hasPermission("sentinel.admin") && !sender.hasPermission("sentinel.admin.$sub")) {
             return plugin.send(sender, "command.no-permission")
         }
@@ -399,7 +406,7 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
         args: Array<String>,
     ): List<String> = when (command.name.lowercase()) {
         "sentinel" -> if (args.size == 1) {
-            listOf("reload", "debug", "status", "doctor", "revoke", "info", "ban", "unban", "bans", "audit", "freeze", "unfreeze", "stolen", "bypass")
+            listOf("reload", "debug", "status", "setup", "doctor", "revoke", "info", "ban", "unban", "bans", "audit", "freeze", "unfreeze", "stolen", "bypass")
                 .filter { it.startsWith(args[0].lowercase()) }
         } else {
             emptyList()

@@ -43,7 +43,9 @@ import dev.roxandi.sentinel.core.metrics.Metrics
 import dev.roxandi.sentinel.core.channel.CoreChannelContext
 import dev.roxandi.sentinel.core.channel.EmptyChannelStorage
 import dev.roxandi.sentinel.core.channel.FileSecretBox
+import dev.roxandi.sentinel.core.config.MessengersConfig
 import dev.roxandi.sentinel.core.config.SentinelConfig
+import dev.roxandi.sentinel.core.doctor.Setup
 import dev.roxandi.sentinel.core.link.LinkService
 import dev.roxandi.sentinel.core.limits.RateLimiter
 import dev.roxandi.sentinel.core.locale.Messages
@@ -88,6 +90,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -97,6 +100,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface ResendResult {
@@ -337,12 +341,26 @@ class SentinelCore(
     fun activeActors(): Long = actors.size()
 
     /** The shared `/sentinel doctor` checks, including a live database round trip. */
-    suspend fun diagnose(messengers: dev.roxandi.sentinel.core.config.MessengersConfig): List<dev.roxandi.sentinel.core.doctor.Finding> {
+    suspend fun diagnose(messengers: MessengersConfig): List<dev.roxandi.sentinel.core.doctor.Finding> {
         val ready = runCatching { accounts.findByName("sentinel_doctor") }.isSuccess
         val statuses = statuses()
         return dev.roxandi.sentinel.core.doctor.Doctor.common(
             configProvider(), messengers, statuses, ready, mode(statuses), cluster?.isLeader?.value, geo != null,
         )
+    }
+
+    suspend fun setup(
+        args: List<String>,
+        player: PlayerId?,
+        clientLocale: String?,
+        messengers: MessengersConfig,
+    ): ChannelMessage = withContext(Dispatchers.IO) {
+        val cfg = configProvider()
+        Setup.run(args, player, cfg.channels, messengers, channels, ::isHeld, links::forPlayer) {
+            accounts.get(it)?.locale
+                ?: clientLocale.takeIf { cfg.localization.useClientLocale }
+                ?: cfg.localization.defaultLocale
+        }
     }
 
     fun channelStatuses(): Map<String, String> =

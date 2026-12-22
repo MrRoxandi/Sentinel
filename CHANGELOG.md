@@ -13,6 +13,8 @@ All notable changes to Sentinel are documented here. The format follows
 - `sentinel bypass <player> <minutes>`, a console-only emergency login, audited.
 - `/sentinel doctor` checks the database, tokens, channels, policies, where players wait,
   forwarding, the login dialog and primary auth.
+- `/sentinel setup` guides Paper and Velocity administrators through messenger setup
+  and can request a private test notification on their own linked account.
 - `preset: small-server | network | strict`; the generated `config.yml` is about 30 lines
   and `config.reference.yml` lists every key.
 - `authentication.staff-only`: only players in `required-for` are ever challenged.

@@ -36,6 +36,7 @@ An account with a link can change links only after the current login is confirme
 | `/sentinel reload` | Validate and report [live changes and pending restarts](../configuration/config.md#what-a-reload-applies). |
 | `/sentinel debug [on\|off]` | Toggle the [debug log](logging.md) until the next reload. |
 | `/sentinel status` | Storage, channel states, tracked players. |
+| `/sentinel setup [discord\|telegram\|vk] [test]` | Check a messenger and optionally request a private test notification. |
 | `/sentinel doctor [export]` | Check active components, or print a compact support report. |
 | `/sentinel info <player>` | Links and sessions of a player. |
 | `/sentinel revoke <player>` | Revoke every session. |
@@ -50,6 +51,26 @@ An account with a link can change links only after the current login is confirme
 | `/sentinel addons` | List addons (Velocity). |
 
 A player who is still waiting for confirmation cannot run these.
+
+### Messenger setup
+
+On Paper and Velocity, **`sentinel.admin`** is required. The guide reads the active
+settings and bot status. It never writes configuration. **Never paste a token into
+chat or the console.**
+
+1. Run `/sentinel setup` to choose a bot, then `/sentinel setup discord` (or `telegram`
+   or `vk`). The console can inspect configuration and readiness.
+2. Follow the hint for [messengers.yml](../configuration/messengers.md). For example,
+   enable Discord, keep `${SENTINEL_DISCORD_TOKEN}` as the token reference and set
+   `SENTINEL_DISCORD_TOKEN` in the service environment. Restart and repeat the check.
+   In a cluster, check the node running the bot.
+3. In game, finish login and use `/link discord` if needed. Complete the link with
+   the bot's `/link` command in an allowed Discord server. For Telegram and VK, use
+   a private chat with the bot. Keep notifications enabled.
+4. Run `/sentinel setup discord test` in game. Only your own link can receive the
+   button-free test. It cannot approve, deny or freeze an account. **Test requested**
+   does not confirm delivery: check your messages. If nothing arrives, check bot
+   permissions, private message settings and `/sentinel doctor`.
 
 ### Doctor
 
