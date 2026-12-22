@@ -2,7 +2,7 @@
 
 ## Start here
 
-1. Choose [standalone Paper](getting-started/installation.md#paper) or [a Velocity network](getting-started/installation.md#velocity).
+1. Choose [standalone Paper](getting-started/installation.md#paper) or [a Velocity network](getting-started/installation.md#velocity) · [Compare login plugins](getting-started/comparison.md).
 2. Check [compatibility](getting-started/compatibility.md) · Quick starts: [EN](../README.md) / [RU](../README.ru.md) · [2.2 staff policy example](getting-started/staff-rollout.md#staff-policy).
 3. [Protect one test admin and rehearse recovery](getting-started/staff-rollout.md).
 

@@ -8,8 +8,10 @@ use the same missing-field defaults. Booleans are `true` or `false`. Use only
 `${ENVIRONMENT_VARIABLE}` for tokens and the client secret; an unset variable
 resolves to an empty string. A missing section disables that bot.
 
-> The shipped file enables Discord and Telegram with example ids. Replace the ids or remove
-> the lines you do not need.
+> The shipped file enables Discord and Telegram. Replace the example IDs before restarting:
+> use your Discord server IDs in both `discord.guilds` and `discord.allowed-guilds`, and
+> your VK community ID in `vk.group-id` if you enable VK. Replace or remove other example
+> IDs and disable unused bots. [Check the bot and request a test](../administration/commands.md#messenger-setup).
 
 ## discord
 

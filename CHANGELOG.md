@@ -15,6 +15,8 @@ All notable changes to Sentinel are documented here. The format follows
   forwarding, the login dialog and primary auth.
 - `/sentinel setup` guides Paper and Velocity administrators through messenger setup
   and can request a private test notification on their own linked account.
+- English and Russian quick starts now link to the setup guide and include a
+  [sourced comparison of login plugins](docs/getting-started/comparison.md).
 - `preset: small-server | network | strict`; the generated `config.yml` is about 30 lines
   and `config.reference.yml` lists every key.
 - `authentication.staff-only`: only players in `required-for` are ever challenged.

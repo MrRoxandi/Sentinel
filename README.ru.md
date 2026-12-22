@@ -18,7 +18,10 @@
 и откройте документацию для [своего релиза](https://github.com/MrRoxandi/Sentinel/releases).
 Подготовьте бота, тестовую учётную запись администратора и независимый доступ к консоли.
 
-1. Установите плагин по инструкции для своей платформы. Выполните `sentinel doctor` в консоли.
+1. Установите плагин по инструкции для своей платформы. В [messengers.yml](docs/configuration/messengers.md)
+   вместо примеров укажите ID своих серверов Discord (`guilds`, `allowed-guilds`) или сообщества VK
+   (`group-id`). После перезапуска проверьте бота через
+   [`/sentinel setup`](docs/administration/commands.md#messenger-setup) и выполните `sentinel doctor` в консоли.
 2. Привяжите мессенджер тестового администратора через `/link` и сохраните резервные коды
    офлайн **до** включения обязательной проверки.
 3. [Включите защиту только для сотрудников](docs/getting-started/staff-rollout.md), отзовите
@@ -32,5 +35,22 @@
 - [Не приходит запрос или doctor выдаёт предупреждение](docs/administration/troubleshooting.md) · [Обновление и откат](docs/administration/upgrade.md)
 - [Вся документация](docs/README.md) · [Разработка дополнений](docs/development/addons.md)
 - [История изменений](CHANGELOG.md) · [Безопасность](SECURITY.md) · [GPL-3.0-or-later](LICENSE)
+
+## Сравнение плагинов для входа
+
+Sentinel добавляет второй фактор **после** основной проверки. Если нужна ещё и
+регистрация по паролю, в Login+ описаны обе функции. Sentinel 2.2 ещё не вышел.
+
+| Плагин | Вход и второй фактор | Установка на прокси | Если бот недоступен | Роли Discord | Лицензия |
+| --- | --- | --- | --- | --- | --- |
+| [Sentinel 2.2](docs/getting-started/comparison.md#sentinel) | 2FA: Discord, Telegram, VK, дополнение TOTP | Только на прокси Velocity; возможен кластер из нескольких прокси | По умолчанию `session-only`, можно выбрать `deny` или `allow` | Синхронизация по правилам на Velocity; Linked Roles | GPL-3.0-or-later |
+| [Login+ 1.0.2](docs/getting-started/comparison.md#login) | Пароль + по желанию Discord, Telegram или TOTP | Velocity и каждый сервер за прокси | Не описано | Не описано | All Rights Reserved |
+| [SyncShield 1.4.1](docs/getting-started/comparison.md#syncshield) | 2FA: Telegram, Discord | Не описано | Не описано | Права администраторов | GPL-3.0-or-later |
+| [Discord2FA 2.2.0](docs/getting-started/comparison.md#discord2fa) | 2FA: Discord | Velocity или BungeeCord | Если настроенный бот не подключается, игроки, которым нужна проверка, остаются под ограничениями | Можно выдавать роль при привязке и снимать при отвязке | MIT |
+| [Core2FA 1.0.0](docs/getting-started/comparison.md#core2fa) | 2FA: Telegram | Не описано (есть только тег BungeeCord) | Не описано | Не описано | MIT |
+
+Для остальных четырёх плагинов совместная работа нескольких прокси не описана.
+«Не описано» означает, что [проверенные источники](docs/getting-started/comparison.md)
+не подтверждают поддержку. Сравнение основано на документации, а не на тестах серверов.
 
 Copyright (C) 2026 Roxandi.
