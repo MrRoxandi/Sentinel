@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
   pull_request:
   workflow_dispatch:
 
@@ -12,23 +12,70 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - java: 21
+            suffix: '-rc.1'
+            channel: beta
+            prerelease: 'true'
+          - java: 25
+            suffix: ''
+            channel: release
+            prerelease: 'false'
+    name: build + DB (JDK ${{ matrix.java }}, ${{ matrix.channel }} dry run)
     steps:
       - uses: actions/checkout@v7
 
+      # The modules compile with a JDK 21 toolchain, so 21 is always installed; the last
+      # version listed becomes JAVA_HOME and runs Gradle.
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 21
+          java-version: |
+            21
+            ${{ matrix.java }}
 
       - uses: gradle/actions/setup-gradle@v6
 
-      - name: Build
-        run: ./gradlew build --stacktrace
+      - name: Verify release plan
+        run: |
+          base=$(sed -n 's/^sentinelVersion=//p' gradle.properties)
+          python scripts/release.py plan "v${base%-SNAPSHOT}${{ matrix.suffix }}"
+      - name: Build and verify package without publishing
+        env:
+          LOGIN_TESTS: >-
+            [{"platform":"Paper","sha":"${{ github.sha }}","status":"login-tested","server":"fixture","jdk":"fixture","client":"1.21.11","evidence":"fixture"},
+             {"platform":"Velocity","sha":"${{ github.sha }}","status":"startup-tested","client":"1.21.8"},
+             {"platform":"Velocity","sha":"stale","status":"login-tested","client":"1.21.7"}]
+        run: |
+          test "$CHANNEL" = "${{ matrix.channel }}"
+          test "$PRERELEASE" = "${{ matrix.prerelease }}"
+          ./gradlew build --max-workers=1 --stacktrace --no-build-cache \
+            -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64 -PsentinelVersion="$VERSION"
+          python scripts/release.py stage "$VERSION"
+          (cd build/release && sha256sum -c SHA256SUMS.txt)
+
+      - name: Verify only the login-tested fixture qualified
+        run: |
+          test "$PAPER_VERSIONS" = "1.21.11"
+          test -z "$VELOCITY_VERSIONS"
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tests-jdk-${{ matrix.java }}
+          path: |
+            */build/reports/tests/
+            */build/test-results/test/*.xml
+          if-no-files-found: warn
 
       - name: Upload jars
-        if: success()
+        if: success() && matrix.java == 21
         uses: actions/upload-artifact@v7
         with:
           name: jars
-          path: "*/build/libs/*.jar"
-          if-no-files-found: ignore
+          path: build/release/
+          if-no-files-found: error

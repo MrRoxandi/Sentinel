@@ -1,5 +1,8 @@
 # Login history
 
+**Sentinel 2.2 (expected) · Paper or Velocity.** With `sentinel.status` or a linked
+messenger, review recent decisions for your account.
+
 Login history is a read model over `sentinel_audit`. Sentinel writes an audit row for every
 session login, approval, denial, timeout, ban, freeze and revocation, with the address
 already masked (`203.0.113.x`, `2001:db8:abcd::/48`). The full IP is never stored in the
@@ -40,3 +43,5 @@ details JSON. No new table is required; retention is the normal `audit.retention
 - The history is per game account, not per linked messenger account.
 - The audit row stores only the masked display address, so a later full-IP export is not
   possible.
+
+Next: [check unexpected session logins](login-notices.md).

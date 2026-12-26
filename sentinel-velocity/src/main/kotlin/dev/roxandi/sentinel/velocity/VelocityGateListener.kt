@@ -9,35 +9,28 @@ import com.velocitypowered.api.event.connection.DisconnectEvent
 import com.velocitypowered.api.event.player.ServerPreConnectEvent
 import com.velocitypowered.api.event.EventTask
 import dev.roxandi.sentinel.core.SentinelCore
+import dev.roxandi.sentinel.core.config.SentinelConfig
 import dev.roxandi.sentinel.core.model.ConnectionInfo
 import dev.roxandi.sentinel.core.model.PlayerId
 import dev.roxandi.sentinel.core.platform.GateResult
-import java.net.InetAddress
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.future.future
-import kotlinx.coroutines.launch
 
 class VelocityGateListener(
     private val core: SentinelCore,
     private val scope: CoroutineScope,
-    private val waitingServer: () -> String?,
-    private val enabled: () -> Boolean,
+    private val config: () -> SentinelConfig,
+    private val virtualLimbo: Boolean,
 ) {
-    private val connections = ConcurrentHashMap<UUID, ConnectionInfo>()
-
     @Subscribe(order = PostOrder.LAST)
     fun onPreConnect(event: ServerPreConnectEvent): EventTask? {
-        if (!event.result.isAllowed || !enabled()) return null
+        if (!event.result.isAllowed) return null
         val target = event.originalServer.serverInfo.name
-        // The waiting room must never be gated, or a challenged player could not enter it.
-        if (target == waitingServer()) return null
         val player = event.player
-        if (core.isVerified(PlayerId(player.uniqueId))) return null
-
-        val conn = connections.computeIfAbsent(player.uniqueId) {
-            ConnectionInfo(
+        val conn = synchronized(core.connections) {
+            if (!player.isActive) return null
+            core.connections.get(player.uniqueId, player)?.copy(targetServer = target) ?: ConnectionInfo(
                 connectionId = UUID.randomUUID(),
                 playerId = PlayerId(player.uniqueId),
                 username = player.username,
@@ -45,16 +38,20 @@ class VelocityGateListener(
                 targetServer = target,
                 clientBrand = player.clientBrand,
                 clientLocale = player.effectiveLocale?.language,
-            )
+            ).also { core.track(player, it) }
         }
-        if (conn.targetServer != target) {
-            connections[player.uniqueId] = conn.copy(targetServer = target)
+        val cfg = config()
+        if (!cfg.authentication.enabled || (!virtualLimbo && target == cfg.authentication.waitingServer)) return null
+        if (!core.connections.active(conn)) {
+            event.result = ServerPreConnectEvent.ServerResult.denied()
+            return null
         }
+        if (core.isVerified(conn)) return null
 
         return EventTask.resumeWhenComplete(
             scope.future {
                 if (!core.isPrimaryAuthenticated(PlayerId(player.uniqueId))) return@future
-                when (core.gate(connections.getValue(player.uniqueId))) {
+                when (core.gate(conn, cfg)) {
                     GateResult.ALLOW -> Unit
                     GateResult.HELD, GateResult.DENY ->
                         event.result = ServerPreConnectEvent.ServerResult.denied()
@@ -65,8 +62,7 @@ class VelocityGateListener(
 
     @Subscribe
     fun onDisconnect(event: DisconnectEvent) {
-        val conn = connections.remove(event.player.uniqueId) ?: return
-        scope.launch { core.onDisconnect(conn) }
+        core.connections.get(event.player.uniqueId, event.player)?.let(core::onDisconnect)
     }
 }
 

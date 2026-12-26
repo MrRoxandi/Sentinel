@@ -88,7 +88,11 @@ class CoreChannelContext(
     private val history: suspend (PlayerRef, Int) -> List<LoginHistoryEntry>,
     private val freeze: suspend (PlayerRef, Boolean, String?, String?) -> Boolean,
     private val snapshot: suspend (PlayerRef) -> LinkedRoleSnapshot,
+    private val reportLogin: suspend (java.util.UUID, ChannelAccount) -> Boolean,
 ) : ChannelContext {
+    override suspend fun reportUnrecognizedLogin(player: java.util.UUID, from: ChannelAccount): Boolean =
+        reportLogin(player, from)
+
     override fun submitDecision(challengeId: ChallengeId, from: ChannelAccount, decision: Decision) =
         submit(challengeId, from, decision)
 

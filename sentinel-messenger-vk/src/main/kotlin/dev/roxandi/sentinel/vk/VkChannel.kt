@@ -8,9 +8,11 @@ import dev.roxandi.sentinel.api.ChannelId
 import dev.roxandi.sentinel.api.ChallengeId
 import dev.roxandi.sentinel.api.Decision
 import dev.roxandi.sentinel.api.DeliveryRef
+import dev.roxandi.sentinel.api.LoginNotice
 import dev.roxandi.sentinel.api.LoginPrompt
 import dev.roxandi.sentinel.api.PromptOutcome
 import dev.roxandi.sentinel.api.channel.AuthChannel
+import dev.roxandi.sentinel.api.channel.DeliveryResult
 import dev.roxandi.sentinel.api.channel.Capability
 import dev.roxandi.sentinel.api.channel.ChannelContext
 import dev.roxandi.sentinel.api.channel.ChannelMessage
@@ -69,9 +71,9 @@ class VkChannel(
             return
         }
         try {
-            api.getLongPollServer()
-            poller = ctx.scope.launch { poll(ctx) }
+            val server = api.getLongPollServer()
             _status.value = ChannelStatus.READY
+            poller = ctx.scope.launch { poll(ctx, server) }
         } catch (e: Exception) {
             _status.value = ChannelStatus.DOWN
             logger.error("VK channel failed to start", e)
@@ -92,11 +94,42 @@ class VkChannel(
         return DeliveryRef("$peerId:$messageId")
     }
 
-    override suspend fun conclude(ref: DeliveryRef, prompt: LoginPrompt, outcome: PromptOutcome) {
+    override suspend fun deliverCard(to: ChannelAccount, prompt: LoginPrompt): DeliveryResult = try {
+        super.deliverCard(to, prompt)
+    } catch (e: VkRateLimited) {
+        DeliveryResult.Temporary(e.retryAfterSeconds * 1_000L)
+    } catch (e: VkException) {
+        DeliveryResult.Permanent
+    }
+
+    override suspend fun refresh(ref: DeliveryRef, prompt: LoginPrompt): Boolean {
+        edit(ref, prompt, null)
+        return true
+    }
+
+    override suspend fun conclude(ref: DeliveryRef, prompt: LoginPrompt, outcome: PromptOutcome) = edit(ref, prompt, outcome)
+
+    private suspend fun edit(ref: DeliveryRef, prompt: LoginPrompt, outcome: PromptOutcome?) {
         val parts = ref.value.split(':')
-        val peer = parts.getOrNull(0)?.toLongOrNull() ?: return
-        val message = parts.getOrNull(1)?.toLongOrNull() ?: return
-        api.editMessage(peer, message, render(prompt, outcome), VkApi.emptyKeyboard())
+        require(parts.size == 2)
+        val keys = if (outcome == null) keyboard(prompt) else VkApi.emptyKeyboard()
+        api.editMessage(parts[0].toLong(), parts[1].toLong(), render(prompt, outcome), keys)
+    }
+
+    override suspend fun deliverNotice(to: ChannelAccount, notice: LoginNotice) {
+        val peer = to.id.toLongOrNull() ?: return
+        val locale = notice.locale.language
+        val text = buildString {
+            appendLine(messages.plain(locale, "notice.title"))
+            appendLine("${messages.plain(locale, "prompt.player")}: ${notice.player.name}")
+            appendLine("${messages.plain(locale, "prompt.address")}: ${notice.maskedAddress}")
+            notice.geo?.let { appendLine("${messages.plain(locale, "prompt.geo")}: $it") }
+            notice.server?.let { appendLine("${messages.plain(locale, "prompt.server")}: $it") }
+            notice.client?.let { appendLine("${messages.plain(locale, "prompt.client")}: $it") }
+            appendLine("${messages.plain(locale, "notice.time")}: ${notice.at}")
+        }
+        val button = messages.plain(locale, "notice.not-me") to VkApi.payload(NOT_ME, notice.player.player.toString())
+        api.sendMessage(peer, text, VkApi.keyboard(listOf(listOf(button))))
     }
 
     override suspend fun notify(to: ChannelAccount, message: ChannelMessage) {
@@ -109,12 +142,13 @@ class VkChannel(
         api.sendMessage(peer, messages.plain(null, message.key, message.placeholders))
     }
 
-    private suspend fun poll(ctx: ChannelContext) {
-        var server = runCatching { api.getLongPollServer() }.getOrNull() ?: return
+    private suspend fun poll(ctx: ChannelContext, initial: VkLongPollServer) {
+        var server = initial
         var backoff = 1_000L
         while (ctx.scope.isActive) {
             try {
                 val response = api.poll(server)
+                _status.value = if (response.failed in 1..3) ChannelStatus.DEGRADED else ChannelStatus.READY
                 when (response.failed) {
                     1 -> server = server.copy(key = api.getLongPollServer().key, ts = response.ts)
                     2, 3 -> server = api.getLongPollServer()
@@ -127,8 +161,10 @@ class VkChannel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: VkRateLimited) {
+                _status.value = ChannelStatus.DEGRADED
                 delay(e.retryAfterSeconds * 1_000L)
             } catch (e: Exception) {
+                _status.value = ChannelStatus.DOWN
                 logger.warn("VK long poll failed: {}", e.message)
                 delay(backoff)
                 backoff = (backoff * 2).coerceAtMost(60_000L)
@@ -192,9 +228,24 @@ class VkChannel(
         val payload = event["payload"]?.jsonObject ?: return
         val action = payload["a"]?.jsonPrimitive?.contentOrNull ?: return
         val challenge = payload["c"]?.jsonPrimitive?.contentOrNull ?: return
+        if (action == NOT_ME) {
+            val message = event["conversation_message_id"]?.jsonPrimitive?.longOrNull
+            return reportNotMe(ctx, userId, peer, message, challenge)
+        }
         val decision = decisionOf(action) ?: return
         val challengeId = runCatching { ChallengeId(UUID.fromString(challenge)) }.getOrNull() ?: return
         ctx.submitDecision(challengeId, ChannelAccount(id, userId.toString()), decision)
+    }
+
+    /** "It wasn't me": the core checks the link and freezes; the notice loses its button. */
+    private suspend fun reportNotMe(ctx: ChannelContext, userId: Long, peer: Long, message: Long?, player: String) {
+        val uuid = runCatching { UUID.fromString(player) }.getOrNull() ?: return
+        if (!ctx.reportUnrecognizedLogin(uuid, ChannelAccount(id, userId.toString()))) {
+            return reply(peer, messages.plain(null, "prompt.invalid"))
+        }
+        val text = messages.plain(null, "notice.frozen")
+        if (message == null) return reply(peer, text)
+        api.editConversationMessage(peer, message, text, VkApi.emptyKeyboard())
     }
 
     private suspend fun sessions(ctx: ChannelContext, account: ChannelAccount, peer: Long) {
@@ -374,6 +425,11 @@ class VkChannel(
         Decision.APPROVE_AND_TRUST -> "t"
         Decision.DENY -> "d"
         Decision.BAN -> "b"
+    }
+
+    private companion object {
+        /** Payload action of "It wasn't me"; its "c" carries the player UUID, not a challenge. */
+        const val NOT_ME = "x"
     }
 }
 

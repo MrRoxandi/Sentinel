@@ -62,12 +62,11 @@ class AddonManager(
                     }
                     discovered.forEach { addon ->
                         val info = addon.javaClass.getAnnotation(AddonInfo::class.java)
+                        if (info == null) {
+                            problems += "${jar.fileName}: missing @AddonInfo"
+                            return@forEach
+                        }
                         when {
-                            info == null -> {
-                                problems += "${jar.fileName}: missing @AddonInfo"
-                                return@forEach
-                            }
-
                             info.apiVersion != API_VERSION -> {
                                 problems += "${jar.fileName}: ${info.id} needs API ${info.apiVersion}, this build is $API_VERSION"
                                 return@forEach
@@ -83,7 +82,7 @@ class AddonManager(
                         val integrations = addon.authIntegrations()
                         channels.forEach { channel -> core.registerChannelAsync(channel, addonDirectory) }
                         integrations.forEach { integration -> core.registerIntegration(integration) }
-                        val entry = LoadedAddon(info!!, channels, integrations, loader)
+                        val entry = LoadedAddon(info, channels, integrations, loader)
                         loaded += entry
                         Log.info("Addon ${info.id} ${info.version} loaded")
                         loaders += loader

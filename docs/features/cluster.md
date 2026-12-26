@@ -1,5 +1,8 @@
 # Cluster mode
 
+**Sentinel 2.2 (expected) · Velocity.** With multiple proxies and a shared database,
+configure distinct nodes and verify a single messenger leader.
+
 Two or more proxies can share one database. Only one node runs the messenger bots, and
 state changes such as a session revocation are delivered to every node exactly once.
 
@@ -45,3 +48,5 @@ background loop calls `purge` on a retention schedule.
   by the node that owns the player actor.
 - The lease and queue are covered by SQLite/H2 tests; MariaDB/PostgreSQL use the same
   conditional SQL but are not in Testcontainers yet.
+
+Next: [check status](../administration/commands.md#administrators) on each proxy and compare the leader state.

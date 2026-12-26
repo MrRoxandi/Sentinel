@@ -1,0 +1,9 @@
+config-version: 1
+preset: small-server
+authentication:
+  waiting-server: waiting
+  required-for:
+    permissions: [sentinel.require]
+    groups: [staff]
+channels:
+  order: [telegram]

@@ -9,8 +9,12 @@ import dev.roxandi.sentinel.core.config.AuthenticationConfig
 import dev.roxandi.sentinel.core.policy.ChallengeWhen
 import dev.roxandi.sentinel.core.config.AccessConfig
 import dev.roxandi.sentinel.core.config.AccessRule
+import dev.roxandi.sentinel.core.config.ConfigLoader
 import dev.roxandi.sentinel.core.config.DiscordRoleRef
+import dev.roxandi.sentinel.core.config.FourEyesConfig
+import dev.roxandi.sentinel.core.config.RequiredForConfig
 import dev.roxandi.sentinel.core.config.SentinelConfig
+import dev.roxandi.sentinel.core.DeploymentMode
 import dev.roxandi.sentinel.core.model.CheckVerdict
 import dev.roxandi.sentinel.core.model.ConnectionInfo
 import dev.roxandi.sentinel.core.model.PlayerId
@@ -24,6 +28,7 @@ import dev.roxandi.sentinel.core.port.LinksPort
 import dev.roxandi.sentinel.core.port.SessionRecord
 import dev.roxandi.sentinel.core.port.SessionsPort
 import java.net.InetAddress
+import java.nio.file.Path
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -31,6 +36,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 class AuthInspectorTest {
 
@@ -48,19 +55,24 @@ class AuthInspectorTest {
 
     private fun inspector(
         discordAccess: DiscordAccess? = null,
-        fourEyes: suspend (PlayerId) -> Boolean = { false },
+        requirements: TwoFactorRequirement = TwoFactorRequirement { _, policy ->
+            policy.checkStaff { required && it == "sentinel.require" }
+        },
         geo: GeoProvider? = null,
+        mode: DeploymentMode = DeploymentMode.READY,
+        bypassed: Boolean = false,
     ) = AuthInspector(
         accounts = accounts,
         links = links,
         sessions = sessions,
         bans = bans,
-        requirements = { required },
+        requirements = requirements,
         config = { config },
         clock = clock,
         discordAccess = discordAccess,
-        fourEyes = fourEyes,
         geo = geo,
+        mode = { mode },
+        bypassed = { bypassed },
     )
 
     private fun conn(brand: String? = "vanilla", targetServer: String? = null) = ConnectionInfo(
@@ -72,7 +84,12 @@ class AuthInspectorTest {
         targetServer = targetServer,
     )
 
-    private fun session(network: String, brand: String? = "vanilla", country: String? = null) = SessionRecord(
+    private fun session(
+        network: String,
+        brand: String? = "vanilla",
+        country: String? = null,
+        lastAddress: String? = null,
+    ) = SessionRecord(
         id = UUID.randomUUID(),
         player = player,
         network = network,
@@ -83,7 +100,63 @@ class AuthInspectorTest {
         createdAt = clock.instant(),
         lastSeenAt = clock.instant(),
         expiresAt = clock.instant().plus(Duration.ofDays(7)),
+        lastAddress = lastAddress,
     )
+
+    @ParameterizedTest
+    @ValueSource(strings = ["paper", "velocity", "velocity-waiting", "postgresql"])
+    fun `recipe gates staff and handles voluntary links`(recipe: String) = runBlocking {
+        val file = requireNotNull(javaClass.getResource("/examples/2.2/$recipe/config.yml"))
+        config = requireNotNull(ConfigLoader(Path.of(file.toURI()).parent, { "fixture" }).load().config)
+        val inspector = inspector()
+        val login = conn(targetServer = if (recipe == "paper") null else "lobby")
+        assertEquals(CheckVerdict.NotRequired, inspector.inspect(login))
+        required = true
+        assertEquals(CheckVerdict.LinkRequired, inspector.inspect(login))
+        links.add(player, ChannelId.TELEGRAM)
+        assertTrue(inspector.inspect(login) is CheckVerdict.ChallengeNeeded)
+        required = false
+        val voluntary = inspector.inspect(login)
+        if (recipe == "paper") assertTrue(voluntary is CheckVerdict.ChallengeNeeded)
+        else assertEquals(CheckVerdict.NotRequired, voluntary)
+    }
+
+    @Test
+    fun `a session last used from another address asks for a notice`() = runBlocking {
+        links.add(player, ChannelId.DISCORD)
+        val session = session("203.0.113.0/24", lastAddress = "203.0.113.99")
+        sessions.rows += session
+        config = SentinelConfig(sessions = SentinelConfig().sessions.copy(ipv4Prefix = 24))
+        assertEquals(
+            CheckVerdict.ValidSession(session.id, session.network, newAddress = true, country = "DE"),
+            inspector(geo = { "DE" }).inspect(conn()),
+        )
+    }
+
+    @Test
+    fun `a session used from the same address asks for no notice`() = runBlocking {
+        links.add(player, ChannelId.DISCORD)
+        val session = session("203.0.113.7/32", lastAddress = "203.0.113.7")
+        sessions.rows += session
+        assertEquals(CheckVerdict.ValidSession(session.id, session.network), inspector(geo = { "DE" }).inspect(conn()))
+    }
+
+    @Test
+    fun `a session without a stored address asks for no notice`() = runBlocking {
+        links.add(player, ChannelId.DISCORD)
+        val session = session("*")
+        sessions.rows += session
+        assertEquals(CheckVerdict.ValidSession(session.id, "*"), inspector().inspect(conn()))
+    }
+
+    @Test
+    fun `new address notices can be turned off`() = runBlocking {
+        links.add(player, ChannelId.DISCORD)
+        val session = session("*", lastAddress = "198.51.100.1")
+        sessions.rows += session
+        config = SentinelConfig(sessions = SentinelConfig().sessions.copy(notifyNewAddress = false))
+        assertEquals(CheckVerdict.ValidSession(session.id, "*"), inspector().inspect(conn()))
+    }
 
     @Test
     fun `an unlinked player without the requirement passes`() = runBlocking {
@@ -94,6 +167,38 @@ class AuthInspectorTest {
     fun `an unlinked player with the requirement must link`() = runBlocking {
         required = true
         assertEquals(CheckVerdict.LinkRequired, inspector().inspect(conn()))
+    }
+
+    @Test
+    fun `only fresh observation admits required unlinked players`() = runBlocking {
+        required = true
+        assertEquals(CheckVerdict.NotRequired, inspector(mode = DeploymentMode.OBSERVATION).inspect(conn()))
+        for (mode in listOf(DeploymentMode.CONFIGURED, DeploymentMode.STARTING, DeploymentMode.UNAVAILABLE, DeploymentMode.LOST)) {
+            assertEquals(CheckVerdict.AccessDenied("auth.unavailable"), inspector(mode = mode).inspect(conn()))
+        }
+    }
+
+    @Test
+    fun `staff-only ignores the links of other players`() = runBlocking {
+        links.add(player, ChannelId.DISCORD)
+        config = SentinelConfig(authentication = AuthenticationConfig(staffOnly = true))
+        assertEquals(CheckVerdict.NotRequired, inspector().inspect(conn()))
+        required = true
+        assertTrue(inspector().inspect(conn()) is CheckVerdict.ChallengeNeeded)
+    }
+
+    @Test
+    fun `a bypassed linked player skips the challenge`() = runBlocking {
+        links.add(player, ChannelId.DISCORD)
+        assertEquals(CheckVerdict.Bypassed, inspector(bypassed = true).inspect(conn()))
+    }
+
+    @Test
+    fun `without any channel a linked player is still challenged`() = runBlocking {
+        links.add(player, ChannelId.DISCORD)
+        for (mode in listOf(DeploymentMode.OBSERVATION, DeploymentMode.UNAVAILABLE, DeploymentMode.LOST)) {
+            assertTrue(inspector(mode = mode).inspect(conn()) is CheckVerdict.ChallengeNeeded)
+        }
     }
 
     @Test
@@ -176,9 +281,49 @@ class AuthInspectorTest {
     }
 
     @Test
+    fun `staff only defers linked players and uses one snapshot through reload`() = runBlocking {
+        links.add(player, ChannelId.DISCORD)
+        val initial = AuthenticationConfig(staffOnly = true, requiredFor = RequiredForConfig(setOf("old"), emptySet()))
+        config = SentinelConfig(authentication = initial)
+        assertTrue(!initial.canUseDialog())
+        val updated = initial.copy(
+            requiredFor = RequiredForConfig(setOf("new"), setOf("team")),
+            fourEyes = FourEyesConfig(setOf("team")),
+        )
+        var node = "new"
+        val inspector = inspector(requirements = { _, policy ->
+            config = config.copy(authentication = updated)
+            policy.checkStaff { it == node }
+        })
+        assertEquals(CheckVerdict.NotRequired, inspector.inspect(conn()))
+        assertTrue(inspector.inspect(conn()) is CheckVerdict.ChallengeNeeded)
+        node = "group.team"
+        assertTrue((inspector.inspect(conn()) as CheckVerdict.ChallengeNeeded).secondApproval)
+        node = "old"
+        assertEquals(CheckVerdict.NotRequired, inspector.inspect(conn()))
+    }
+
+    @Test
+    fun `unknown permissions cannot exempt staff or unlinked accounts`() = runBlocking {
+        val inspector = inspector(requirements = { _, _ -> StaffCheck(Requirement.UNKNOWN) })
+        val denied = CheckVerdict.AccessDenied("auth.unavailable")
+        assertEquals(denied, inspector.inspect(conn()))
+        links.add(player, ChannelId.DISCORD)
+        assertTrue(config.authentication.canUseDialog())
+        assertTrue(inspector.inspect(conn()) is CheckVerdict.ChallengeNeeded)
+        config = config.copy(authentication = AuthenticationConfig(staffOnly = true))
+        assertEquals(denied, inspector.inspect(conn()))
+        assertEquals(denied, inspector(requirements = { _, _ -> error("lookup failed") }).inspect(conn()))
+    }
+
+    @Test
     fun `a four-eyes player gets the second approval flag`() = runBlocking {
         links.add(player, ChannelId.DISCORD)
-        val verdict = inspector(fourEyes = { true }).inspect(conn()) as CheckVerdict.ChallengeNeeded
+        config = config.copy(authentication = AuthenticationConfig(fourEyes = FourEyesConfig(setOf("admin"))))
+        assertTrue(!config.authentication.canUseDialog())
+        val verdict = inspector(requirements = { _, policy ->
+            policy.checkStaff { it == "group.admin" }
+        }).inspect(conn()) as CheckVerdict.ChallengeNeeded
         assertTrue(verdict.secondApproval)
     }
 
@@ -300,13 +445,14 @@ class AuthInspectorTest {
             ttlMillis: Long,
             maxPerAccount: Int,
             country: String?,
+            address: String?,
         ): SessionRecord? = null
 
         override suspend fun findValid(player: PlayerId, network: String, now: Instant): SessionRecord? =
             rows.firstOrNull { it.network == network || it.network == "*" }
 
         override suspend fun findLatestValid(player: PlayerId, now: Instant): SessionRecord? = rows.lastOrNull()
-        override suspend fun touch(sessionId: UUID, now: Instant) = Unit
+        override suspend fun touch(sessionId: UUID, now: Instant, address: String?) = Unit
         override suspend fun listActive(player: PlayerId, now: Instant): List<SessionRecord> = rows
         override suspend fun revokeAll(player: PlayerId) = Unit
         override suspend fun delete(sessionId: UUID): Boolean = false

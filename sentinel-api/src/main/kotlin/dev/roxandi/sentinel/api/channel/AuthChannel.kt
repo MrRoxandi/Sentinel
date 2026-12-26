@@ -8,6 +8,7 @@ import dev.roxandi.sentinel.api.ChannelId
 import dev.roxandi.sentinel.api.ChallengeId
 import dev.roxandi.sentinel.api.Decision
 import dev.roxandi.sentinel.api.DeliveryRef
+import dev.roxandi.sentinel.api.LoginNotice
 import dev.roxandi.sentinel.api.LoginPrompt
 import dev.roxandi.sentinel.api.PlayerRef
 import dev.roxandi.sentinel.api.PromptOutcome
@@ -179,6 +180,20 @@ interface ChannelContext {
     suspend fun history(player: PlayerRef, limit: Int = 20): List<LoginHistoryEntry>
 
     suspend fun linkedRoleSnapshot(player: PlayerRef): LinkedRoleSnapshot
+
+    /**
+     * "It wasn't me" on a [LoginNotice]: freezes [player] when [from] is linked to it.
+     * False when it is not; then nothing changes.
+     */
+    suspend fun reportUnrecognizedLogin(player: java.util.UUID, from: ChannelAccount): Boolean = false
+}
+
+/** Only Temporary guarantees the provider did not accept the request and a retry is safe. */
+sealed interface DeliveryResult {
+    data class Accepted(val ref: DeliveryRef) : DeliveryResult
+    data class Temporary(val retryAfterMillis: Long = 0) : DeliveryResult
+    data object Permanent : DeliveryResult
+    data object Unknown : DeliveryResult
 }
 
 /**
@@ -195,9 +210,24 @@ interface AuthChannel {
     fun status(): ChannelStatus
 
     suspend fun deliver(to: ChannelAccount, prompt: LoginPrompt): DeliveryRef? = null
+    suspend fun deliverCard(to: ChannelAccount, prompt: LoginPrompt): DeliveryResult = try {
+        deliver(to, prompt)?.let { DeliveryResult.Accepted(it) } ?: DeliveryResult.Permanent
+    } catch (e: java.net.ConnectException) {
+        DeliveryResult.Temporary()
+    } catch (e: java.io.IOException) {
+        DeliveryResult.Unknown
+    }
+
+    /** Return false when the card needs replacing. Throw if the edit was ambiguous. */
+    suspend fun refresh(ref: DeliveryRef, prompt: LoginPrompt): Boolean = false
+
+    /** Return only once the card is no longer actionable; throw to request later cleanup. */
     suspend fun conclude(ref: DeliveryRef, prompt: LoginPrompt, outcome: PromptOutcome) {}
     suspend fun verifyCode(account: ChannelAccount, code: String): Boolean = false
     suspend fun notify(to: ChannelAccount, message: ChannelMessage) {}
+
+    /** A session let a login in from a new address; only asked of [Capability.NOTIFICATIONS]. */
+    suspend fun deliverNotice(to: ChannelAccount, notice: LoginNotice) {}
 
     /** Sends an event to the channel's audit destination, when one is configured. */
     suspend fun audit(message: ChannelMessage) {}

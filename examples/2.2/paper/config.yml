@@ -1,0 +1,11 @@
+config-version: 1
+storage:
+  type: sqlite
+  file: sentinel.db
+authentication:
+  staff-only: false
+  required-for:
+    permissions: [sentinel.require]
+    groups: []
+channels:
+  order: [telegram]

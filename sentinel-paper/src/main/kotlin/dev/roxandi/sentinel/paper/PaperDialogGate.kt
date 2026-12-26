@@ -4,6 +4,7 @@
 package dev.roxandi.sentinel.paper
 
 import dev.roxandi.sentinel.core.CodeResult
+import dev.roxandi.sentinel.core.auth.canUseDialog
 import dev.roxandi.sentinel.core.model.Challenge
 import dev.roxandi.sentinel.core.model.ConnectionInfo
 import dev.roxandi.sentinel.core.model.PlayerId
@@ -20,6 +21,7 @@ import io.papermc.paper.registry.data.dialog.type.DialogType
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import net.kyori.adventure.key.Key
@@ -36,7 +38,6 @@ import org.bukkit.event.Listener
  */
 class PaperDialogGate(
     private val plugin: SentinelPaperPlugin,
-    private val world: PaperGateListener,
 ) : Listener {
 
     @EventHandler
@@ -45,9 +46,10 @@ class PaperDialogGate(
         val connection = event.connection
         val uuid = connection.profile.id ?: return
         val name = connection.profile.name ?: return
-        if (!config.authentication.enabled || config.authentication.fourEyes.groups.isNotEmpty()) return
+        if (!config.authentication.canUseDialog()) return
         if (plugin.core.integrations().isNotEmpty()) return
-        if (runBlocking { plugin.links.forPlayer(PlayerId(uuid)) }.isEmpty()) return
+        val links = runBlocking { plugin.links.forPlayer(PlayerId(uuid)) }
+        if (links.none { plugin.core.qualifiedChannel(it.channel, config) }) return
 
         val locale = runBlocking { plugin.accounts.get(PlayerId(uuid)) }?.locale ?: config.localization.defaultLocale
         val conn = ConnectionInfo(
@@ -57,23 +59,36 @@ class PaperDialogGate(
             address = connection.clientAddress.address,
             clientLocale = locale,
         )
-        val waiting = PaperPlatform.Waiting { show(connection, it, locale) }
-        plugin.platform.waiting[uuid] = waiting
-        world.connections[uuid] = conn
-        try {
-            plugin.scope.launch {
-                runCatching { plugin.core.gate(conn) }
-                    .onFailure { waiting.outcome.complete(plugin.messages.render(locale, "auth.unavailable")) }
-            }
-            val refusal = runCatching {
-                waiting.outcome.get(config.authentication.challengeTimeout.plus(GRACE).toMillis(), TimeUnit.MILLISECONDS)
-            }.getOrElse { plugin.messages.render(locale, "auth.timeout") }
-            if (refusal != null) {
-                forget(uuid)
-                connection.disconnect(refusal)
-            }
-        } finally {
+        // Compare the channel's remote address object, not equal IPs or even equal ports.
+        val waiting = PaperPlatform.Waiting(conn, connection.address) { show(connection, it, locale) }
+        val previous = synchronized(plugin.core.connections) {
+            plugin.core.track(connection, conn, configuring = true)
+            plugin.platform.waiting.put(uuid, waiting)
+        }
+        previous?.outcome?.complete(plugin.messages.render(locale, "auth.unavailable"))
+        if (!plugin.isEnabled) waiting.outcome.complete(plugin.messages.render(locale, "auth.unavailable"))
+        plugin.scope.launch {
+            if (plugin.platform.waiting[uuid] !== waiting || waiting.outcome.isDone) return@launch
+            runCatching { plugin.core.gate(conn, config) }
+                .onFailure { waiting.outcome.complete(plugin.messages.render(locale, "auth.unavailable")) }
+        }
+        val refusal = runCatching {
+            waiting.outcome.get(config.authentication.challengeTimeout.plus(GRACE).toMillis(), TimeUnit.MILLISECONDS)
+        }.getOrElse {
+            if (it is java.util.concurrent.TimeoutException) plugin.core.metrics.inc("sentinel_timeouts_dialog_total")
+            plugin.messages.render(locale, "auth.timeout")
+        }
+        if (refusal != null) {
             plugin.platform.waiting.remove(uuid, waiting)
+            plugin.scope.launch { plugin.core.onDisconnect(conn) }
+            connection.disconnect(refusal)
+        } else {
+            // PlayerConnectionCloseEvent has no connection identity. Bound abandoned handoffs
+            // without letting a late close cancel another login for the same UUID.
+            plugin.scope.launch {
+                delay(GRACE.toMillis())
+                if (plugin.platform.waiting.remove(uuid, waiting)) plugin.core.onDisconnect(conn)
+            }
         }
     }
 
@@ -82,16 +97,20 @@ class PaperDialogGate(
         val connection = event.commonConnection as? PlayerConfigurationConnection ?: return
         val uuid = connection.profile.id ?: return
         val waiting = plugin.platform.waiting[uuid] ?: return
+        if (waiting.socket !== connection.address || waiting.outcome.isDone) return
         val player = PlayerId(uuid)
         when (event.identifier) {
-            RESEND -> plugin.scope.launch { plugin.core.resend(player) }
+            RESEND -> plugin.scope.launch {
+                if (plugin.platform.waiting[uuid] === waiting) plugin.core.resend(player, connection)
+            }
             CANCEL -> waiting.outcome.complete(plugin.messages.render(null, "auth.denied"))
             SUBMIT -> {
                 val code = event.dialogResponseView?.getText(CODE)?.trim().orEmpty()
                 if (code.isEmpty()) return
                 plugin.scope.launch {
+                    if (plugin.platform.waiting[uuid] !== waiting) return@launch
                     // A wrong code leaves the dialog open; the title says why.
-                    when (plugin.core.submitCode(player, code)) {
+                    when (plugin.core.submitCode(player, code, connection)) {
                         CodeResult.INVALID -> notice(connection, "waiting.code-invalid")
                         CodeResult.RATE_LIMITED -> notice(connection, "waiting.code-limited")
                         else -> Unit
@@ -101,24 +120,14 @@ class PaperDialogGate(
         }
     }
 
-    /** The connection dropped while waiting, before there was a player to quit. */
-    @EventHandler
-    fun onClose(event: com.destroystokyo.paper.event.player.PlayerConnectionCloseEvent) {
-        plugin.platform.waiting[event.playerUniqueId]?.outcome?.complete(Component.empty())
-        if (plugin.server.getPlayer(event.playerUniqueId) == null) forget(event.playerUniqueId)
-    }
-
-    private fun forget(uuid: UUID) {
-        val conn = world.connections.remove(uuid) ?: return
-        plugin.scope.launch { plugin.core.onDisconnect(conn) }
-    }
-
     private fun show(connection: PlayerConfigurationConnection, challenge: Challenge, locale: String) {
         val seconds = Duration.between(challenge.createdAt, challenge.expiresAt).seconds
         plugin.scope.launch {
             val player = challenge.connection.playerId
             val channels = plugin.links.forPlayer(player).joinToString(", ") { plugin.channelName(it.channel) }
             val code = plugin.core.acceptsCode(player)
+            val waiting = plugin.platform.waiting[player.value] ?: return@launch
+            if (waiting.conn.connectionId != challenge.connection.connectionId || waiting.outcome.isDone) return@launch
             connection.audience.showDialog(
                 dialog(
                     locale,

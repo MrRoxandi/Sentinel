@@ -270,6 +270,7 @@ class SessionRepository(
         ttlMillis: Long,
         maxPerAccount: Int,
         geoCountry: String?,
+        address: String?,
     ): SessionRecord? = db.tx {
         val now = clock.millis()
         // Conditional update: locks the account row and validates the epoch on every database.
@@ -292,6 +293,7 @@ class SessionRepository(
             it[createdAt] = now
             it[lastSeenAt] = now
             it[expiresAt] = now + ttlMillis
+            it[lastAddress] = address?.take(64)
         }
 
         val ids = Sessions.selectAll()
@@ -318,6 +320,7 @@ class SessionRepository(
             createdAt = Instant.ofEpochMilli(now),
             lastSeenAt = Instant.ofEpochMilli(now),
             expiresAt = Instant.ofEpochMilli(now + ttlMillis),
+            lastAddress = address?.take(64),
         )
     }
 
@@ -347,8 +350,11 @@ class SessionRepository(
             ?.toSession()
     }
 
-    override suspend fun touch(sessionId: UUID, now: Instant) = db.tx {
-        Sessions.update({ Sessions.id eq sessionId }) { it[lastSeenAt] = now.toEpochMilli() }
+    override suspend fun touch(sessionId: UUID, now: Instant, address: String?) = db.tx {
+        Sessions.update({ Sessions.id eq sessionId }) {
+            it[lastSeenAt] = now.toEpochMilli()
+            if (address != null) it[lastAddress] = address.take(64)
+        }
         Unit
     }
 
@@ -406,6 +412,7 @@ class SessionRepository(
         createdAt = Instant.ofEpochMilli(this[Sessions.createdAt]),
         lastSeenAt = Instant.ofEpochMilli(this[Sessions.lastSeenAt]),
         expiresAt = Instant.ofEpochMilli(this[Sessions.expiresAt]),
+        lastAddress = this[Sessions.lastAddress],
     )
 }
 

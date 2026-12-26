@@ -10,6 +10,7 @@ import dev.roxandi.sentinel.api.channel.LinkResult
 import dev.roxandi.sentinel.api.channel.LinkingFlow
 import dev.roxandi.sentinel.core.CodeResult
 import dev.roxandi.sentinel.core.ResendResult
+import dev.roxandi.sentinel.core.doctor.Doctor
 import dev.roxandi.sentinel.core.model.PlayerId
 import dev.roxandi.sentinel.core.net.Networks
 import dev.roxandi.sentinel.core.port.BanRecord
@@ -43,7 +44,7 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
                 if (!plugin.core.canManageLinks(PlayerId(player.uniqueId))) {
                     plugin.send(sender, "waiting.command-blocked")
                 } else if (requested != null && plugin.core.channels.get(requested)?.linking is LinkingFlow.InGameSetup) {
-                    val result = plugin.core.setupChannel(PlayerId(player.uniqueId), player.name, "Minecraft", requested) {
+                    val result = plugin.core.setupChannel(PlayerId(player.uniqueId), player.name, "Minecraft", requested, player) {
                         player.sendMessage(it)
                     }
                     when (result) {
@@ -77,7 +78,7 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
                         ?.deepLink?.invoke(code)
                         ?.let { plugin.send(sender, "link.open", mapOf("url" to it)) }
                 } else {
-                    when (val result = plugin.core.completeLinkFromGame(PlayerId(player.uniqueId), player.name, arg!!)) {
+                    when (val result = plugin.core.completeLinkFromGame(PlayerId(player.uniqueId), player.name, arg)) {
                         is LinkResult.Linked -> {
                             plugin.send(
                                 sender,
@@ -139,7 +140,7 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
                         if (code == null) {
                             plugin.send(sender, "command.invalid-usage", mapOf("usage" to plugin.plain(sender, "command.usage.code")))
                         } else {
-                            when (plugin.core.submitCode(PlayerId(player.uniqueId), code)) {
+                            when (plugin.core.submitCode(PlayerId(player.uniqueId), code, player)) {
                                 CodeResult.ACCEPTED -> plugin.send(sender, "waiting.code-accepted")
                                 CodeResult.INVALID -> plugin.send(sender, "waiting.code-invalid")
                                 CodeResult.RATE_LIMITED -> plugin.send(sender, "waiting.code-limited")
@@ -162,7 +163,7 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
                     }
 
                     "history" -> history(sender, player)
-                    "resend" -> when (val result = plugin.core.resend(id)) {
+                    "resend" -> when (val result = plugin.core.resend(id, player)) {
                         ResendResult.Sent -> plugin.send(sender, "waiting.resend")
                         is ResendResult.Cooldown -> plugin.send(
                             sender,
@@ -235,20 +236,19 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
     private fun sentinel(sender: CommandSender, args: Array<String>) {
         val sub = args.firstOrNull()?.lowercase()
             ?: return plugin.send(sender, "command.invalid-usage", mapOf("usage" to plugin.plain(sender, "command.usage.admin")))
+        if (sub == "setup") {
+            if (!sender.hasPermission("sentinel.admin")) return plugin.send(sender, "command.no-permission")
+            if (sender is Player && plugin.core.isHeld(PlayerId(sender.uniqueId))) {
+                return plugin.send(sender, "waiting.command-blocked")
+            }
+            return plugin.setup(sender, args.drop(1))
+        }
         if (sender is Player && !sender.hasPermission("sentinel.admin") && !sender.hasPermission("sentinel.admin.$sub")) {
             return plugin.send(sender, "command.no-permission")
         }
         when (sub) {
             "reload" -> plugin.scope.launch {
-                val problems = plugin.reload()
-                if (problems == null) {
-                    plugin.send(sender, "command.reload.done", mapOf("applied" to "config.yml"))
-                } else {
-                    plugin.send(sender, "command.reload.failed")
-                    problems.forEach {
-                        plugin.send(sender, "command.reload.problem", mapOf("path" to it.path, "problem" to it.message))
-                    }
-                }
+                plugin.reload().report { key, values -> plugin.send(sender, key, values) }
             }
 
             "debug" -> {
@@ -375,6 +375,25 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
                 }
             }
 
+            "bypass" -> plugin.scope.launch {
+                if (sender is Player) return@launch plugin.send(sender, "command.console-only")
+                val name = args.getOrNull(1)
+                val minutes = args.getOrNull(2)?.toLongOrNull()?.takeIf { it in 1..1440L }
+                if (name == null || minutes == null) {
+                    return@launch plugin.send(sender, "command.invalid-usage", mapOf("usage" to plugin.plain(sender, "command.usage.bypass")))
+                }
+                val target = plugin.core.playerByName(name)
+                    ?: return@launch plugin.send(sender, "command.player-not-found", mapOf("player" to name))
+                plugin.core.bypass(PlayerId(target.player), java.time.Duration.ofMinutes(minutes), "console")
+                plugin.send(sender, "admin.bypass-done", mapOf("player" to target.name, "minutes" to minutes.toString()))
+            }
+
+            "doctor" -> plugin.scope.launch {
+                Doctor.report(plugin.diagnose(), args.getOrNull(1) == "export") { key, values ->
+                    plugin.send(sender, key, values)
+                }
+            }
+
             "roles" -> plugin.send(sender, "command.internal-error")
             else -> plugin.send(sender, "command.unknown-subcommand", mapOf("input" to sub))
         }
@@ -387,7 +406,7 @@ class PaperCommands(private val plugin: SentinelPaperPlugin) : CommandExecutor, 
         args: Array<String>,
     ): List<String> = when (command.name.lowercase()) {
         "sentinel" -> if (args.size == 1) {
-            listOf("reload", "debug", "status", "revoke", "info", "ban", "unban", "bans", "audit", "freeze", "unfreeze", "stolen")
+            listOf("reload", "debug", "status", "setup", "doctor", "revoke", "info", "ban", "unban", "bans", "audit", "freeze", "unfreeze", "stolen", "bypass")
                 .filter { it.startsWith(args[0].lowercase()) }
         } else {
             emptyList()

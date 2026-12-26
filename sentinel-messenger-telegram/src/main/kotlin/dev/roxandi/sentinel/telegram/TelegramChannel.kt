@@ -8,9 +8,11 @@ import dev.roxandi.sentinel.api.ChannelId
 import dev.roxandi.sentinel.api.ChallengeId
 import dev.roxandi.sentinel.api.Decision
 import dev.roxandi.sentinel.api.DeliveryRef
+import dev.roxandi.sentinel.api.LoginNotice
 import dev.roxandi.sentinel.api.LoginPrompt
 import dev.roxandi.sentinel.api.PromptOutcome
 import dev.roxandi.sentinel.api.channel.AuthChannel
+import dev.roxandi.sentinel.api.channel.DeliveryResult
 import dev.roxandi.sentinel.api.channel.Capability
 import dev.roxandi.sentinel.api.channel.ChannelContext
 import dev.roxandi.sentinel.api.channel.ChannelMessage
@@ -30,6 +32,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+internal fun telegramLinking(configured: String, username: String?) = LinkingFlow.CodeFromGame(
+    instructionKey = "link.code",
+    deepLink = if (!username.isNullOrBlank() && username.equals(configured, ignoreCase = true)) {
+        { code -> "https://t.me/$username?start=$code" }
+    } else null,
+)
+
 /**
  * Telegram Bot API channel: long polling, inline login cards and self-service commands.
  *
@@ -47,14 +56,10 @@ class TelegramChannel(
         Capability.NOTIFICATIONS,
         Capability.SELF_SERVICE,
     )
-    override val linking: LinkingFlow = LinkingFlow.CodeFromGame(
-        instructionKey = "link.code",
-        deepLink = if (settings.botUsername.isBlank()) {
-            null
-        } else {
-            { code -> "https://t.me/${settings.botUsername}?start=$code" }
-        },
-    )
+    private val manualLinking = telegramLinking(settings.botUsername, null)
+    @Volatile
+    override var linking: LinkingFlow = manualLinking
+        private set
 
     private val _status = MutableStateFlow(ChannelStatus.CONNECTING)
     override fun status(): ChannelStatus = _status.value
@@ -66,17 +71,19 @@ class TelegramChannel(
     private var poller: Job? = null
 
     override suspend fun start(ctx: ChannelContext) {
+        linking = manualLinking
         context = ctx
         if (!settings.enabled || settings.token.isBlank()) {
             _status.value = ChannelStatus.DOWN
             return
         }
         try {
-            api.getMe()
+            val bot = api.getMe()
             api.deleteWebhook()
             api.setMyCommands(commands())
-            poller = ctx.scope.launch { poll(ctx) }
+            linking = telegramLinking(settings.botUsername, bot.username)
             _status.value = ChannelStatus.READY
+            poller = ctx.scope.launch { poll(ctx) }
         } catch (e: Exception) {
             _status.value = ChannelStatus.DOWN
             logger.error("Telegram channel failed to start", e)
@@ -87,6 +94,7 @@ class TelegramChannel(
     override suspend fun stop() {
         poller?.cancel()
         poller = null
+        linking = manualLinking
         _status.value = ChannelStatus.DOWN
     }
 
@@ -95,10 +103,45 @@ class TelegramChannel(
         return DeliveryRef("${to.id}:${message.messageId}")
     }
 
+    override suspend fun deliverCard(to: ChannelAccount, prompt: LoginPrompt): DeliveryResult = try {
+        super.deliverCard(to, prompt)
+    } catch (e: TelegramRateLimited) {
+        DeliveryResult.Temporary(e.retryAfterSeconds * 1_000L)
+    } catch (e: TelegramException) {
+        DeliveryResult.Permanent
+    }
+
+    override suspend fun refresh(ref: DeliveryRef, prompt: LoginPrompt) = edit(ref, prompt, null)
+
     override suspend fun conclude(ref: DeliveryRef, prompt: LoginPrompt, outcome: PromptOutcome) {
+        edit(ref, prompt, outcome)
+    }
+
+    private suspend fun edit(ref: DeliveryRef, prompt: LoginPrompt, outcome: PromptOutcome?): Boolean {
         val parts = ref.value.split(':')
-        if (parts.size != 2) return
-        api.editMessageText(parts[0], parts[1].toLongOrNull() ?: return, render(prompt, outcome))
+        require(parts.size == 2)
+        try {
+            api.editMessageText(parts[0], parts[1].toLong(), render(prompt, outcome), if (outcome == null) buttons(prompt) else null)
+        } catch (e: TelegramException) {
+            if (e.message?.contains("message to edit not found", ignoreCase = true) == true) return false
+            if (e.message?.contains("message is not modified", ignoreCase = true) != true) throw e
+        }
+        return true
+    }
+
+    override suspend fun deliverNotice(to: ChannelAccount, notice: LoginNotice) {
+        val locale = notice.locale.language
+        val text = buildString {
+            appendLine(messages.plain(locale, "notice.title"))
+            appendLine("${messages.plain(locale, "prompt.player")}: ${notice.player.name}")
+            appendLine("${messages.plain(locale, "prompt.address")}: ${notice.maskedAddress}")
+            notice.geo?.let { appendLine("${messages.plain(locale, "prompt.geo")}: $it") }
+            notice.server?.let { appendLine("${messages.plain(locale, "prompt.server")}: $it") }
+            notice.client?.let { appendLine("${messages.plain(locale, "prompt.client")}: $it") }
+            appendLine("${messages.plain(locale, "notice.time")}: ${notice.at}")
+        }
+        val button = messages.plain(locale, "notice.not-me") to "sn:$NOT_ME:${notice.player.player}"
+        api.sendMessage(to.id, text, listOf(listOf(button)))
     }
 
     override suspend fun notify(to: ChannelAccount, message: ChannelMessage) {
@@ -116,6 +159,7 @@ class TelegramChannel(
         while (ctx.scope.isActive) {
             try {
                 val updates = api.getUpdates(offset, timeoutSeconds = 50)
+                _status.value = ChannelStatus.READY
                 if (updates.isNotEmpty()) {
                     updates.forEach { update ->
                         offset = update.updateId + 1
@@ -126,8 +170,10 @@ class TelegramChannel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: TelegramRateLimited) {
+                _status.value = ChannelStatus.DEGRADED
                 delay(e.retryAfterSeconds * 1_000L)
             } catch (e: Exception) {
+                _status.value = ChannelStatus.DOWN
                 logger.warn("Telegram polling failed: {}", e.message)
                 delay(backoff)
                 backoff = (backoff * 2).coerceAtMost(60_000L)
@@ -188,9 +234,22 @@ class TelegramChannel(
         val parts = query.data?.split(':') ?: return
         api.answerCallbackQuery(query.id)
         if (parts.size != 3 || parts[0] != "sn") return
+        if (parts[1] == NOT_ME) return reportNotMe(ctx, query, parts[2])
         val decision = decisionOf(parts[1]) ?: return
         val challengeId = runCatching { ChallengeId(UUID.fromString(parts[2])) }.getOrNull() ?: return
         ctx.submitDecision(challengeId, ChannelAccount(id, query.from.id.toString()), decision)
+    }
+
+    /** "It wasn't me": the core checks the link and freezes; the notice loses its button. */
+    private suspend fun reportNotMe(ctx: ChannelContext, query: TgCallbackQuery, player: String) {
+        val uuid = runCatching { UUID.fromString(player) }.getOrNull() ?: return
+        val message = query.message ?: return
+        val locale = localeOf(query.from)
+        if (!ctx.reportUnrecognizedLogin(uuid, ChannelAccount(id, query.from.id.toString()))) {
+            return reply(message.chat.id, messages.plain(locale, "prompt.invalid"))
+        }
+        val text = message.text.orEmpty().trimEnd() + "\n\n" + messages.plain(locale, "notice.frozen")
+        api.editMessageText(message.chat.id.toString(), message.messageId, text)
     }
 
     private suspend fun sessions(ctx: ChannelContext, account: ChannelAccount, from: TgUser, chatId: Long) {
@@ -389,6 +448,10 @@ class TelegramChannel(
 
     private fun localeOf(from: TgUser): String? = from.languageCode
 
+    private companion object {
+        /** Callback wire of "It wasn't me"; the third part is the player UUID, not a challenge. */
+        const val NOT_ME = "x"
+    }
 
 }
 

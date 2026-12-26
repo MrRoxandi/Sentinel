@@ -5,8 +5,10 @@ package dev.roxandi.sentinel.core.model
 
 import dev.roxandi.sentinel.api.ChallengeId
 import dev.roxandi.sentinel.api.ChannelAccount
+import dev.roxandi.sentinel.api.ChannelId
 import dev.roxandi.sentinel.api.Decision
 import dev.roxandi.sentinel.api.PromptOutcome
+import dev.roxandi.sentinel.api.SentinelEvent
 import java.net.InetAddress
 import java.time.Instant
 import java.util.UUID
@@ -58,8 +60,17 @@ sealed interface CheckVerdict {
     /** 2FA is mandatory for this player, but no channel is linked. */
     data object LinkRequired : CheckVerdict
 
-    /** A session covers this network and no challenge is needed. */
-    data class ValidSession(val sessionId: UUID, val network: String) : CheckVerdict
+    /**
+     * A session covers this network and no challenge is needed. [newAddress] asks for a login
+     * notice: the session was last used from another exact address. [country] is only filled
+     * for that notice.
+     */
+    data class ValidSession(
+        val sessionId: UUID,
+        val network: String,
+        val newAddress: Boolean = false,
+        val country: String? = null,
+    ) : CheckVerdict
 
     data class Banned(val reason: String, val network: String, val expiresAt: Instant?) : CheckVerdict
 
@@ -73,6 +84,9 @@ sealed interface CheckVerdict {
     /** The target server has an access rule the player does not satisfy. */
     data class AccessDenied(val messageKey: String) : CheckVerdict
     data class Frozen(val reason: String?) : CheckVerdict
+
+    /** An administrator let the player in without a second factor for a limited time. */
+    data object Bypassed : CheckVerdict
 }
 
 sealed interface AuthState {
@@ -85,8 +99,13 @@ sealed interface AuthState {
         val by: dev.roxandi.sentinel.api.ChannelAccount,
     ) : AuthState
 
-    data class Granting(val challenge: Challenge, val trust: Boolean) : AuthState
-    data class Verified(val conn: ConnectionInfo, val since: Instant) : AuthState
+    data class Granting(
+        val challenge: Challenge,
+        val trust: Boolean,
+        val via: ChannelId,
+        val secondVia: ChannelId? = null,
+    ) : AuthState
+    data class Verified(val conn: ConnectionInfo, val since: Instant, val completedTwoFactor: Boolean = false) : AuthState
     data class Closed(val reason: CloseReason, val connectionId: UUID? = null) : AuthState
 }
 
@@ -138,6 +157,7 @@ sealed interface AuthEvent {
 }
 
 sealed interface Effect {
+    data class Publish(val event: SentinelEvent) : Effect
     data class Hold(val challenge: Challenge) : Effect
     data class Release(val conn: ConnectionInfo) : Effect
     data class Kick(
@@ -153,7 +173,11 @@ sealed interface Effect {
     data class RequestSecondApproval(val challenge: Challenge, val requestedBy: ChannelAccount) : Effect
     data class CloseSecondApproval(val challengeId: ChallengeId, val outcome: PromptOutcome) : Effect
     data class ResolveApproval(val challengeId: ChallengeId, val status: String, val by: ChannelAccount?) : Effect
-    data class TouchSession(val sessionId: UUID) : Effect
+    /** [address] is the exact address the session is now used from, see [Effect.NotifyNewAddress]. */
+    data class TouchSession(val sessionId: UUID, val address: String? = null) : Effect
+
+    /** Tells the player's linked channels that a session let [conn] in from a new address. */
+    data class NotifyNewAddress(val conn: ConnectionInfo, val country: String?) : Effect
     data class PersistBan(val challenge: Challenge, val by: ChannelAccount) : Effect
     data class BumpEpoch(val actor: String) : Effect
     data class Audit(val action: String, val details: Map<String, String> = emptyMap()) : Effect

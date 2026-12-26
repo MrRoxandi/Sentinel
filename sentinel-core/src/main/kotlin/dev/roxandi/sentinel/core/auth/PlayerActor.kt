@@ -9,11 +9,14 @@ import dev.roxandi.sentinel.core.log.warnOnFailure
 import dev.roxandi.sentinel.core.model.AuthState
 import dev.roxandi.sentinel.core.model.Effect
 import dev.roxandi.sentinel.core.model.PlayerId
+import dev.roxandi.sentinel.core.model.connection
+import dev.roxandi.sentinel.core.model.challenge
 import java.time.Duration
 import java.util.UUID
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,6 +46,8 @@ class PlayerActor(
     val state: StateFlow<AuthState> = _state.asStateFlow()
 
     private val job: Job = scope.launch(CoroutineName("sentinel-actor-$playerId")) {
+        val pending = mutableListOf<Job>()
+        var timeout: Job? = null
         for (event in inbox) {
             val previous = _state.value
             val transition = reducer.reduce(previous, event)
@@ -52,12 +57,28 @@ class PlayerActor(
                     "effects=${transition.effects.map { it.name() }}"
             }
             _state.value = transition.state
+            val before = previous.connection()?.connectionId ?: (previous as? AuthState.Closed)?.connectionId
+            val after = transition.state.connection()?.connectionId ?: (transition.state as? AuthState.Closed)?.connectionId
+            if (before != after) {
+                pending.forEach { it.cancel() }
+                pending.clear()
+            }
+            pending.removeAll { it.isCompleted }
+            if (previous.challenge()?.id != transition.state.challenge()?.id) timeout?.cancel()
             for (effect in transition.effects) {
-                launch {
+                val task = launch {
                     val next = runCatching { effects.run(playerId, effect) }
+                        .onFailure { if (it is CancellationException) throw it }
                         .warnOnFailure { "${effect.name()} failed for ${playerId.value}" }
                         .getOrNull()
                     if (next != null) inbox.trySend(next)
+                }
+                // Cleanup, audit, bans and revocation must survive a reconnect.
+                when (effect) {
+                    is Effect.ScheduleTimeout -> timeout = task
+                    is Effect.Hold, is Effect.Release, is Effect.Kick, is Effect.SendPrompts,
+                    is Effect.RequestSecondApproval, is Effect.GrantSession -> pending.add(task)
+                    else -> Unit
                 }
             }
         }

@@ -1,5 +1,8 @@
 # GeoIP and country risk
 
+**Sentinel 2.2 (expected) · Paper or Velocity.** Supply a local country database
+so country changes can contribute to the login decision.
+
 `security.geoip.database` points at a `GeoLite2-Country.mmdb` file in the data directory.
 The file is optional: when it is missing or unreadable, Sentinel logs nothing and country
 checks are simply skipped. No download is attempted at runtime.
@@ -40,3 +43,5 @@ everybody out.
 The lookup is local. Only the derived two-letter code leaves the lookup; the address is
 masked before it reaches the prompt or the audit log. Deleting the mmdb file restores the
 pre-GeoIP behaviour on the next restart.
+
+Next: [review the challenge rules](../configuration/config.md#authentication).

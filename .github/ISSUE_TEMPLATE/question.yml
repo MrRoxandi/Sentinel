@@ -1,0 +1,18 @@
+name: Question
+description: Help with installing or configuring Sentinel.
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: Check the [documentation](https://github.com/MrRoxandi/Sentinel/blob/main/docs/README.md) first; longer discussions fit GitHub Discussions.
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of /sentinel doctor
+      render: text

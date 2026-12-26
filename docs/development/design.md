@@ -74,15 +74,32 @@ optional `Sentinel-TOTP-<version>.jar` addon. All target Java 21.
 
 1. A player connects. Sentinel loads the account, its links, the active sessions and the
    network bans in one database round trip.
-2. If the player is not linked and 2FA is optional for them, the connection continues. If
-   2FA is required for their group, the player is kicked with instructions.
-3. If a valid session covers this network, the connection continues without a challenge.
-4. Otherwise the player is moved to the configured waiting backend (Velocity) or held in
+2. A banned network or a frozen account is refused. An emergency bypass from the console
+   (`sentinel bypass`) lets the player in without a challenge or a session.
+3. With `staff-only`, a player outside `required-for` continues whatever links they have.
+   The gate snapshots the policy once and checks permissions and `group.<name>` nodes
+   together for both staff and four-eyes rules. An unavailable live check denies entry;
+   it is neither a negative match nor a storage failure.
+   If the player is not linked and 2FA is optional for them, the connection continues. If
+   2FA is required for them, only fresh observation admits them. `Deployment` owns the
+   pre-login block, one-way setup marker and mode shared by the inspector, log and doctor.
+   Platforms install the block before loading configuration and release it after normal
+   gate installation or explicit maintenance. Registration alone does not make a channel
+   ready. See [startup and recovery](../getting-started/installation.md#startup-and-recovery).
+4. If a valid session covers this network, the connection continues without a challenge.
+   When the session was last used from another exact address (a wider prefix, or
+   `bind-to-network: false`), every linked channel with notifications gets a
+   [login notice](../features/login-notices.md) with an "It wasn't me" button. Nothing
+   waits for it; the button freezes the account.
+5. Otherwise the player is moved to the configured waiting backend (Velocity) or held in
    the connection configuration phase (Paper), and a card with the address, server, client
-   and expiry time is sent to every linked channel that has notifications enabled.
-5. The first valid decision closes the remaining cards and either releases the player or
-   disconnects them. A deny can also ban the network.
-6. An approval issues a session bound to the network prefix: `/32` for IPv4, `/64` for
+   and expiry time is sent to every linked channel that has notifications enabled. A
+   channel that throws is retried twice; the player is told which channels got no card.
+6. The reducer accepts the first valid decision at each stage. It carries the player's
+   factor and optional second approver's channel through `Granting`. Only a committed
+   denial or a stored session accepted into `Verified` produces a [login event](addons.md#events-for-other-plugins).
+   Publication and platform release or kick are independent effects; listeners have no veto.
+7. An approval issues a session bound to the network prefix: `/32` for IPv4, `/64` for
    IPv6 by default. "Allow and trust" issues a longer session for the player's own
    network.
 
@@ -100,7 +117,7 @@ sealed interface AuthState {
     data class Checking(val conn: ConnectionInfo) : AuthState
     data class Challenged(val challenge: Challenge) : AuthState
     data class Granting(val challenge: Challenge, val trust: Boolean) : AuthState
-    data class Verified(val conn: ConnectionInfo, val since: Instant) : AuthState
+    data class Verified(val conn: ConnectionInfo, val since: Instant, val completedTwoFactor: Boolean = false) : AuthState
     data class Closed(val reason: CloseReason) : AuthState
 }
 ```
@@ -110,7 +127,8 @@ sealed interface AuthState {
 | `Idle` | `Connect` | `Checking` | load account, links, session, ban |
 | `Checking` | not linked, 2FA optional | `Verified` | release |
 | `Checking` | not linked, 2FA required | `Closed` | kick with the linking hint |
-| `Checking` | valid session | `Verified` | release, touch the session |
+| `Checking` | console bypass active | `Verified` | release, audit `login.bypass` |
+| `Checking` | valid session | `Verified` | release, touch the session with the address, notice if the address is new |
 | `Checking` | network banned | `Closed` | kick |
 | `Checking` | approval needed | `Challenged` | hold, send cards, schedule timeout |
 | `Challenged` | approve | `Granting` | grant a session for the current epoch |
@@ -118,6 +136,13 @@ sealed interface AuthState {
 | `Challenged` | deny or ban | `Closed` | kick, persist ban, close cards, audit |
 | any | decision with a stale challenge id | unchanged | ignore |
 | any | disconnect | `Idle` | close cards, unload the actor |
+
+`Verified` means admitted by Sentinel. Only `Granted` sets `completedTwoFactor`; exemptions,
+bypasses, fail-open decisions and reused sessions do not. Platform bindings associate the
+player object with a connection UUID. Replacing a generation cancels its gate, code wait
+and pending actor effects. Platform callbacks recheck ownership before acting; audit,
+revocation and prompt cleanup survive replacement. Player and network token buckets are
+checked and charged together, without holding the lock during I/O.
 
 Every account row carries an `epoch`. Revoking sessions increments it, which invalidates
 all sessions and any grant that is in flight, without deleting rows in a race.
@@ -132,10 +157,11 @@ MariaDB/MySQL, PostgreSQL (recommended for a network).
 | --- | --- |
 | `sentinel_accounts` | One row per game account: last name, epoch, locale |
 | `sentinel_links` | Channel accounts: player, channel id, external id, display name, notifications |
-| `sentinel_sessions` | Issued sessions: network prefix, epoch, trusted flag, expiry |
+| `sentinel_sessions` | Issued sessions: network prefix, last exact address (schema v7), epoch, trusted flag, expiry |
 | `sentinel_link_codes` | Linking codes in both directions, stored as hashes with a TTL |
 | `sentinel_bans` | Network bans with reason, author and optional expiry |
-| `sentinel_prompts` | Delivered cards, so they can be closed after a restart |
+| `sentinel_prompts` | Legacy journal; migration 8 copies open refs into the delivery journal |
+| `sentinel_prompt_deliveries` | One pending card per delivery UUID, including its owner, provider ref, challenge, expiry and settlement outcome |
 | `sentinel_recovery_codes` | One-time recovery codes, stored as hashes |
 | `sentinel_role_grants` | Roles granted by Sentinel, so it never removes foreign roles |
 | `sentinel_audit` | Decisions and administrative actions, retained for a configured time |
@@ -157,15 +183,33 @@ in the connection configuration phase, before entering the world: a dialog names
 card went to, offers "send again" and "disconnect", and has a code field when a code channel is
 linked. Nothing about the world is loaded or changed while they wait.
 
-The dialog needs Minecraft 1.21.7 or newer. The player instead joins and is held in the sky
-(adventure mode, flight, blindness; movement, chat and other commands blocked, then the location,
-game mode and flight state are restored) when:
+The dialog needs Minecraft 1.21.7 or newer. The player instead joins and waits in place when:
 
 - the server is older than 1.21.7;
 - a primary login plugin such as AuthMe is registered, because it authenticates in the world;
-- `authentication.four-eyes.groups` is not empty, because groups are permissions and permissions
-  do not exist before the join;
-- the player has no link, so that `required-for` is evaluated with their permissions.
+- `authentication.staff-only` is true or `authentication.four-eyes.groups` is not empty:
+  the dialog has no live permissions and defers the decision until join;
+- the player has no qualifying link, so that `required-for` is evaluated with their permissions.
+
+The in-world gate blocks movement, interaction, inventory changes, damage, chat and commands
+other than `/2fa` and `/link`. It starts at join, or after primary authentication. Sentinel
+never teleports the player or writes game mode, flight, invulnerability or potion effects.
+Existing blindness ticks normally. A pending, failed or cancelled external teleport has its
+normal server result; approval never moves the player back. The world remains visible.
+
+Each gate belongs to a connection ID and the exact joining player entity. Approval opens it
+even if the hold notification arrives later. Denial and timeout kick the player; a cancelled
+kick leaves the gate closed. Quit and disable discard the gate with no player state to restore.
+The configuration dialog hands approval to the same channel only, once. A missing or expired
+handoff falls back to the world gate. A UUID-only close event cannot identify that channel,
+so abandoned dialogs expire at the challenge timeout plus grace, approved handoffs after 10 s.
+
+The Paper jar declares `folia-supported: true`. Database, messenger and state machine work
+runs off the server thread. World gate effects recheck ownership on the player's
+`EntityScheduler` (main thread on Paper, owning region on Folia). The configuration dialog
+uses the connection directly. Live Folia verification still requires a region transition:
+repeat approval, denial, timeout, immediate reconnect and disable while an external teleport
+is pending, then with it cancelled. Check both players' gate state and the properties above.
 
 The Paper jar is self-contained (Kotlin, coroutines, Exposed and drivers are shaded) and reads the
 same `config.yml`, `messengers.yml`, `roles.yml` and `lang/` files.
@@ -200,6 +244,8 @@ interface AuthChannel {
     val capabilities: Set<Capability>
 
     suspend fun deliver(to: ChannelAccount, prompt: LoginPrompt): DeliveryRef?
+    suspend fun deliverCard(to: ChannelAccount, prompt: LoginPrompt): DeliveryResult
+    suspend fun refresh(ref: DeliveryRef, prompt: LoginPrompt): Boolean
     suspend fun conclude(ref: DeliveryRef, prompt: LoginPrompt, outcome: PromptOutcome)
     suspend fun verifyCode(account: ChannelAccount, code: String): Boolean
 }
@@ -209,6 +255,26 @@ Capabilities decide what the core asks of a channel: `PUSH_APPROVAL` (the channe
 decision), `CODE_VERIFICATION` (the player types a code), `NOTIFICATIONS`,
 `SELF_SERVICE`, `AUDIT_SINK`. A push and a code channel can be combined: the card goes to
 Discord while the player may enter a TOTP code instead.
+
+`deliverCard` adapts the legacy `deliver` method by default. Only `Temporary` means
+the provider definitely rejected the request and a retry is safe. The core allows
+three attempts within ten seconds, respecting provider backoff. `Permanent`,
+`Unknown` and timeouts stop automatic retries. If a provider accepted a request
+but never returned a ref, Sentinel cannot edit the remote message; its buttons
+still require a live challenge.
+
+Each accepted ref is journaled immediately. Resend first calls `refresh`; `false`
+means the card needs replacing, while an ambiguous edit keeps the original ref.
+Superseded refs are concluded separately. A decision closes available cards
+without waiting for slower providers, whose late replies inherit the decision.
+`conclude` must be idempotent and throw on failure. Missing adapters, errors and
+five-second timeouts leave work for recovery on channel startup and every 30 seconds.
+Successful cleanup removes only that delivery.
+
+Use distinct, stable `cluster.node-id` values. Recovery skips locally active refs
+and only takes another node's rows after expiry or explicit settlement. Standalone
+processes use random owner IDs, so crash recovery there and for legacy rows waits
+until expiry. Graceful shutdown settles the local attempts immediately.
 
 Addons are discovered through `ServiceLoader`, loaded in their own class loader and
 declared with an API major version. A failing channel is isolated: it becomes degraded and
@@ -301,6 +367,10 @@ The full syntax, semantics and the open review points are in
   destination configured (`audit-channel`, `audit-chat`, `audit-peer`).
 - `channels.disabled` skips a channel at startup and `channels.required-capability`
   decides whether a link counts as 2FA for `required-for`.
+- `/sentinel doctor` runs the shared checks of `core.doctor.Doctor` (database round trip,
+  tokens, channel states, risky policies) plus the platform's own (where players wait,
+  forwarding, login dialog, primary auth) and prints each with a stable `SEN_` code and
+  severity. `doctor export` only includes codes, severity and numeric outcome/timeout fields.
 - The account locale is stored by `/2fa lang`; messages fall back to the client locale
   when `localization.use-client-locale` is true.
 
@@ -314,7 +384,7 @@ block a login. See [linked-roles.md](../features/linked-roles.md).
 
 ## Metrics
 
-`Metrics` counts challenges, decisions, grants, prompt delivery time and the time to confirm,
+`Metrics` counts challenges, decisions, timeout stages, grants, prompt delivery time and the time to confirm,
 plus the number of tracked player actors. `metrics.enabled` starts a small Prometheus
 endpoint on the configured loopback address. No player labels are exported. See
 [metrics.md](../features/metrics.md).
@@ -370,10 +440,18 @@ reload never changes the running behaviour:
 
 | File | Contents |
 | --- | --- |
-| `config.yml` | Storage, policies, sessions, linking, rate limits, bans, localization, cluster |
+| `config.yml` | The essentials and a `preset`; `config.reference.yml` lists every key with its default |
 | `messengers.yml` | Tokens, Discord `guilds`/`allowed-guilds`, Telegram and VK settings |
 | `roles.yml` | Role and nickname synchronization rules |
 | `lang/<locale>.yml` | All messages, in MiniMessage; see [messages](../configuration/messages.md) |
+
+Defaults come from the data classes, or from `Presets.base(name)` when `config.yml` names a
+`preset`; a key in the file always wins. `config.reference.yml` is rewritten on each start
+and never read.
+
+`ConfigLoader.reload` validates the requested files, preserves startup-bound values in the
+active snapshot and reports pending paths. The adapters and doctor read the same snapshot.
+See [reload semantics](../configuration/config.md#what-a-reload-applies).
 
 Messages are selected by the account locale, then the player's client locale, then
 `localization.default-locale`. A translation may be partial: missing keys fall back to
@@ -389,14 +467,35 @@ localization:
 
 ## Packaging
 
-- **Velocity**: one self-contained shadow jar with the JDBC drivers. Cloud, Caffeine,
+- **Velocity**: one self-contained shadow jar with the JDBC drivers. Caffeine,
   Configurate, Exposed and HikariCP are relocated under `dev.roxandi.sentinel.libs`.
   LuckPerms, MiniPlaceholders and LimboAuth are optional dependencies.
-- **Paper**: one self-contained shadow jar with `plugin.yml`; Cloud and MCCoroutine are
-  relocated. AuthMe is a soft dependency.
+- **Paper**: one self-contained shadow jar with `plugin.yml`. AuthMe
+  and PlaceholderAPI are soft dependencies.
+- [DatabaseCopy](../administration/commands.md#moving-to-another-database) runs outside the server.
+  It rejects occupied targets before schema setup, reads pages in a serializable source
+  transaction and verifies counts inside one target data transaction. The target owns
+  its schema history and acquires fresh cluster leases.
+- Archives use fixed timestamps and ordering. The tag `vX.Y.Z-rc.N` selects GitHub
+  prerelease and Modrinth beta; `vX.Y.Z` selects stable. Both require `sentinelVersion=X.Y.Z-SNAPSHOT`
+  in `gradle.properties`. The version without `v` overrides
+  `sentinelVersion` for archive names, manifests, descriptors and annotations. To rehearse
+  locally with Docker, Python 3.11+ and JDK 21, run `python scripts/release.py plan v2.2.0-rc.1`,
+  `./gradlew build --max-workers=1 --no-build-cache -PsentinelVersion=2.2.0-rc.1` and
+  `python scripts/release.py stage 2.2.0-rc.1`. Verify `build/release/SHA256SUMS.txt`
+  from that directory. Only the two platform jars, TOTP and the checksum file ship.
+- Modrinth uses `MODRINTH_PROJECT_ID` (repository variable) and `MODRINTH_TOKEN` (secret).
+  Set `SENTINEL_LOGIN_TESTS` to a JSON array of accepted [compatibility](../getting-started/compatibility.md)
+  rows, e.g. `{"platform":"Paper","sha":"<full commit SHA>","status":"login-tested","server":"<exact build>","jdk":"<exact build>","client":"1.21.11","evidence":"<run URL>"}`.
+  Use `Velocity` for the proxy and include LimboAPI and backend builds in its evidence.
+  Missing rows for the tagged commit skip that platform's upload. Record each client separately.
 
 ## Testing
 
 The reducer is pure, so the whole state machine is tested without a server, database or
-messenger. Storage is covered by integration tests on SQLite and H2. Every locale file must
-contain all keys of `en.yml`; a test enforces it.
+messenger. Storage is covered by integration tests on SQLite and H2, and on PostgreSQL and
+MariaDB in Testcontainers: the repository flow, concurrent migrations behind the advisory
+lock and `DatabaseCopy` from SQLite. Local builds can skip container tests without Docker.
+CI rehearses RC and stable packaging on JDK 21 and 25 respectively, requires both database
+runs and retains test reports on failure. Every locale file must contain all keys of `en.yml`; a
+test enforces it.

@@ -5,6 +5,7 @@ package dev.roxandi.sentinel.core.port
 
 import dev.roxandi.sentinel.api.ChannelId
 import dev.roxandi.sentinel.api.ChallengeId
+import dev.roxandi.sentinel.api.PromptOutcome
 import dev.roxandi.sentinel.core.model.PlayerId
 import java.time.Instant
 import java.util.UUID
@@ -39,6 +40,8 @@ data class SessionRecord(
     val createdAt: Instant,
     val lastSeenAt: Instant,
     val expiresAt: Instant,
+    /** Exact address of the last use; null for sessions granted before it was recorded. */
+    val lastAddress: String? = null,
 )
 
 data class BanRecord(
@@ -54,9 +57,11 @@ data class PromptRecord(
     val challengeId: ChallengeId,
     val channel: ChannelId,
     val externalId: String,
-    val messageRef: String?,
+    val messageRef: String,
     val expiresAt: Instant,
-    val closed: Boolean,
+    val owner: String,
+    val id: UUID = UUID.randomUUID(),
+    val outcome: PromptOutcome? = null,
 )
 
 data class AuditRecord(
@@ -126,11 +131,14 @@ interface SessionsPort {
         ttlMillis: Long,
         maxPerAccount: Int,
         country: String? = null,
+        address: String? = null,
     ): SessionRecord?
 
     suspend fun findValid(player: PlayerId, network: String, now: Instant): SessionRecord?
     suspend fun findLatestValid(player: PlayerId, now: Instant): SessionRecord?
-    suspend fun touch(sessionId: UUID, now: Instant)
+
+    /** Records a use; a null [address] keeps the stored one. */
+    suspend fun touch(sessionId: UUID, now: Instant, address: String? = null)
 
     /** Extends an existing session; no-op when sliding is disabled or the row is gone. */
     suspend fun extend(sessionId: UUID, expiresAt: Instant) = Unit
@@ -149,8 +157,9 @@ interface BansPort {
 
 interface PromptsPort {
     suspend fun record(prompt: PromptRecord)
-    suspend fun pending(now: Instant): List<PromptRecord>
-    suspend fun close(challengeId: ChallengeId, closedAt: Instant): Int
+    suspend fun pending(owner: String, now: Instant): List<PromptRecord>
+    suspend fun settle(id: UUID, outcome: PromptOutcome): Boolean
+    suspend fun close(id: UUID)
 }
 
 interface AuditPort {

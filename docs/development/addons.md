@@ -1,7 +1,11 @@
 # Addons
 
+**Sentinel 2.2 (expected) · Paper or Velocity.** With JDK 21 and the matching
+`sentinel-api`, build and test a channel or primary-auth integration.
+
 Sentinel discovers channels and primary-auth integrations from jars in
-`plugins/sentinel/addons/`. The built-in Discord, Telegram and VK channels use the same
+`plugins/sentinel/addons/` (Velocity) or `plugins/Sentinel/addons/` (Paper).
+The built-in Discord, Telegram and VK channels use the same
 contract; an addon has no extra privileges.
 
 ## Jar
@@ -47,7 +51,11 @@ Implement `AuthChannel` from `sentinel-api`:
 - `verifyCode`: code channels (TOTP, e-mail OTP); the player types `/2fa code <digits>`;
 - `LinkingFlow.InGameSetup`: `/link <id>` runs your setup. `showQr` is shown as a
   click-to-copy line, and `askCode("")` uses the built-in localized question;
-- `notify/audit`: notifications and audit sinks.
+- `notify/audit`: notifications and audit sinks;
+- `deliverNotice`: a [login notice](../features/login-notices.md), asked only of channels
+  with `Capability.NOTIFICATIONS`. Offer an "It wasn't me" action that calls
+  `ctx.reportUnrecognizedLogin(notice.player.player, from)`; it returns false when `from`
+  is not linked to that player. The default does nothing.
 
 `ChannelContext` gives the addon its own data directory (`addons/<id>/`), shared
 `ChannelStorage`, `SecretBox`, HTTP client, account lookup, linking and session
@@ -93,7 +101,8 @@ clock drift is accepted and a used code never works again. `/2fa unlink totp` re
 
 ## Testing
 
-`sentinel-api-testkit` has `FakeChannelContext` (in-memory storage, recorded decisions),
+`sentinel-api-testkit` has `FakeChannelContext` (in-memory storage, recorded decisions and
+`unrecognizedLogins`),
 `InMemoryChannelStorage`, `FakeSecretBox` and `FakeSetupScope` for in-game setup:
 
 ```kotlin
@@ -105,7 +114,50 @@ val account = setup(FakeSetupScope { shown -> codeFor(shown.texts.single()) })
 Player setup of TOTP is described in [TOTP codes](../features/totp.md). See `TotpChannelTest` for a complete example. Neither artifact is published to a Maven
 repository: include them as a composite build or build them from this repository.
 
+## Events for other plugins
+
+Anti-cheats, loggers and other plugins can react to confirmed and denied logins without
+writing an addon. Add the Sentinel jar as a `compileOnly` dependency and listen as usual.
+
+| Event | Velocity | Paper |
+| --- | --- | --- |
+| Login confirmed in a channel, session stored | `dev.roxandi.sentinel.velocity.event.SentinelLoginApprovedEvent` | `dev.roxandi.sentinel.paper.event.SentinelLoginApprovedEvent` |
+| Login denied in a channel | `dev.roxandi.sentinel.velocity.event.SentinelLoginDeniedEvent` | `dev.roxandi.sentinel.paper.event.SentinelLoginDeniedEvent` |
+
+These are non-cancellable notifications. Sentinel publishes at most one result per challenge:
+
+- **Approved** means the session was stored and the core committed `Verified` for that
+  challenge. Platform release runs independently. The player may not have joined yet or
+  may already have disconnected.
+- **Denied** means the core accepted a denial or ban. `banned` means the decision requested
+  a network ban, not that the write or kick has finished.
+- Reused sessions, observation mode, administrative bypass and other unchallenged logins
+  fire neither event. Neither do timeouts, cancelled challenges, failed grants, invalid
+  codes, stale callbacks or losing decisions.
+
+Both carry `player` (UUID) and `channel`, the winning player factor (`discord`, `telegram`,
+`vk`, `totp` for a verified login code, or an addon's id). With four-eyes approval, the
+first approval alone fires nothing. The final event retains `channel` and sets `secondChannel`
+to the deciding administrator's channel, even if both used Discord. A second-stage refusal
+is a denial without a ban. For a single decision `secondChannel` is null.
+
+**Paper:** both events run asynchronously on a worker thread. Keep handlers short. Schedule
+player or world access on the server's main thread (the appropriate entity or region
+scheduler on Folia), then look up the player again by UUID and check they are still online.
+
+```kotlin
+@EventHandler
+fun onApproved(event: SentinelLoginApprovedEvent) {
+    logger.info("${event.player} confirmed a login via ${event.channel}")
+}
+```
+
+`SentinelApi.get().events` exposes the same results as `LoginApproved` and `LoginDenied`
+with `via` and `secondVia` for the two channels. This live stream has no replay.
+
 ## Versioning
 
 `sentinel-api` follows semver. `apiVersion` is the major number; binary compatibility is
 checked by the API module.
+
+Next: [install on a test instance](../getting-started/installation.md) and [check startup logs](../administration/logging.md#at-startup).

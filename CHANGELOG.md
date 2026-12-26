@@ -6,6 +6,62 @@ All notable changes to Sentinel are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-26
+
+Before upgrading from 2.1, stop all writers and back up the database, plugin data
+(including `secret.key`) and jars together. The database schema upgrades automatically.
+See [upgrade and rollback](https://github.com/MrRoxandi/Sentinel/blob/v2.2.0/docs/administration/upgrade.md).
+
+Automated builds and database tests passed. Real player logins and live messenger
+flows have not been verified for this release. Check the
+[compatibility matrix](https://github.com/MrRoxandi/Sentinel/blob/v2.2.0/docs/getting-started/compatibility.md)
+and test staff and regular accounts before enabling enforcement.
+
+### Added
+
+- Observation is limited to fresh setup. Configured deployments keep enforcing through
+  channel outages and block logins on startup failure unless maintenance is enabled.
+- `sentinel bypass <player> <minutes>`, a console-only emergency login, audited.
+- `/sentinel doctor` checks the database, tokens, channels, policies, where players wait,
+  forwarding, the login dialog and primary auth.
+- `/sentinel setup` guides Paper and Velocity administrators through messenger setup
+  and can request a private test notification on their own linked account.
+- English and Russian quick starts now link to the setup guide and include a
+  [sourced comparison of login plugins](docs/getting-started/comparison.md).
+- `preset: small-server | network | strict`; the generated `config.yml` is about 30 lines
+  and `config.reference.yml` lists every key.
+- `authentication.staff-only`: only players in `required-for` are ever challenged.
+- Card delivery is retried, and the player is told which messenger could not be reached.
+- `SentinelLoginApprovedEvent` and `SentinelLoginDeniedEvent` on Velocity and Paper.
+- PlaceholderAPI placeholders on Paper: `%sentinel_linked%`, `%sentinel_channels%`,
+  `%sentinel_session_expires%`, `%sentinel_verified%`.
+- The offline `DatabaseCopy` tool checks the target, copies data atomically and verifies row counts.
+- Reproducible jars and SHA-256 sums in releases.
+- Region-aware scheduling in the Paper jar for Folia; player verification is pending.
+- Security policy, threat model, supported versions, Russian README, issue templates.
+- Storage tests on real PostgreSQL and MariaDB servers (Testcontainers); CI builds on JDK 21
+  and 25.
+- Login notices: a login through a session from an address it was not last used from
+  sends a silent notice to the linked messengers, with an "It wasn't me" button that
+  freezes the account (`sessions.notify-new-address`, schema v7).
+
+### Removed
+
+- Paper and Velocity no longer report server counts to bStats. Existing `metrics.bstats`
+  settings are ignored. The optional Prometheus endpoint is unchanged.
+
+### Fixed
+
+- Telegram linking codes could be sent to an example bot. Deep links now require
+  `telegram.bot-username` to match the connected bot. Set your bot's username
+  without `@` and restart, or keep using manual codes.
+- A config.yml without `authentication.failure-policy.messengers` failed to load.
+- A role condition comparing a placeholder with a non-numeric value aborted the role sync.
+- Migrations on PostgreSQL and MariaDB released the schema lock before committing, so a
+  second node starting at the same time could apply them again.
+- On MariaDB and MySQL a node that waited 30 s for the schema lock migrated without it; it
+  now stops with an error instead.
+
 ## [2.1.0] - 2026-12-08
 
 ### Added
@@ -78,6 +134,7 @@ First release of the Kotlin rewrite.
 - Accounts with a linked channel cannot change links before the login passed 2FA, and a held
   player cannot run `/sentinel` commands.
 
-[Unreleased]: https://github.com/MrRoxandi/Sentinel/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/MrRoxandi/Sentinel/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/MrRoxandi/Sentinel/releases/tag/v2.2.0
 [2.1.0]: https://github.com/MrRoxandi/Sentinel/releases/tag/v2.1.0
 [2.0.0]: https://github.com/MrRoxandi/Sentinel/releases/tag/v2.0.0

@@ -1,0 +1,18 @@
+name: docs
+
+on:
+  push:
+    branches: [main, "release/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  documentation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -m pip install markdown-it-py==4.0.0 PyYAML==6.0.3
+      - run: python3 scripts/check_docs.py

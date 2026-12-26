@@ -20,5 +20,8 @@ dependencyResolutionManagement {
         maven("https://maven.elytrium.net/repo/") {
             content { includeGroup("net.elytrium.limboapi") }
         }
+        maven("https://repo.extendedclip.com/releases/") {
+            content { includeGroup("me.clip") }
+        }
     }
 }

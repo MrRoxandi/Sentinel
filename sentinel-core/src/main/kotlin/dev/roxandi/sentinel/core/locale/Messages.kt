@@ -46,7 +46,8 @@ class Messages internal constructor(
             raw(locale, "prefix")?.let { add(Placeholder.parsed("prefix", it)) }
             placeholders.forEach { (name, value) -> add(Placeholder.unparsed(name, value)) }
         }
-        return mini.deserialize(template, TagResolver.resolver(resolvers))
+        val prefix = if ("finding_code" in placeholders) raw(locale, "doctor.code").orEmpty() else ""
+        return mini.deserialize(prefix + template, TagResolver.resolver(resolvers))
     }
 
     /** True when a shipped or installed file exists for this tag. */
@@ -75,6 +76,11 @@ class Messages internal constructor(
 }
 
 object MessageLoader {
+
+    val startupDenial: Component by lazy {
+        Messages(mapOf("en" to readResource(javaClass.classLoader, "lang/en.yml")), "en")
+            .render(null, "auth.unavailable")
+    }
 
     /** Bundled files are always loaded; files in `lang/` override them key by key. */
     fun load(

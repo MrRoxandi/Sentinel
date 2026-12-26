@@ -61,6 +61,8 @@ data class AuthenticationConfig(
     val waitingServer: String? = null,
     val challengeTimeout: Duration = Duration.ofSeconds(90),
     val requiredFor: RequiredForConfig = RequiredForConfig(),
+    /** Only players matching [requiredFor] are ever challenged; other links are ignored. */
+    val staffOnly: Boolean = false,
     val challengeWhen: ChallengeWhen = ChallengeWhen(),
     val failurePolicy: FailurePolicies = FailurePolicies(),
     val fourEyes: FourEyesConfig = FourEyesConfig(),
@@ -74,6 +76,8 @@ data class SessionsConfig(
     val ipv4Prefix: Int = 32,
     val ipv6Prefix: Int = 64,
     val maxPerAccount: Int = 10,
+    /** A login through a session from another exact address sends a notice to the linked channels. */
+    val notifyNewAddress: Boolean = true,
 )
 
 data class LinkingConfig(
@@ -156,6 +160,8 @@ data class ClusterConfig(
 
 data class SentinelConfig(
     val configVersion: Int = 1,
+    /** The preset the defaults came from; null when config.yml names none. */
+    val preset: String? = null,
     val debug: Boolean = false,
     val localization: LocalizationConfig = LocalizationConfig(),
     val storage: StorageConfig = StorageConfig(),
@@ -169,6 +175,36 @@ data class SentinelConfig(
     val access: AccessConfig = AccessConfig(),
     val cluster: ClusterConfig = ClusterConfig(),
 )
+
+/**
+ * Named starting points: each one changes a few defaults, and config.yml still overrides
+ * every key it sets. A config.yml without `preset` keeps the plain defaults.
+ */
+object Presets {
+    val names: List<String> = listOf("small-server", "network", "strict")
+
+    fun base(name: String): SentinelConfig? {
+        val plain = SentinelConfig(preset = name)
+        return when (name) {
+            "small-server" -> plain.copy(authentication = plain.authentication.copy(staffOnly = true))
+            "network" -> plain.copy(sessions = plain.sessions.copy(ipv4Prefix = 24))
+            "strict" -> plain.copy(
+                authentication = plain.authentication.copy(
+                    challengeTimeout = Duration.ofSeconds(60),
+                    challengeWhen = ChallengeWhen(newClientBrand = true, newCountry = true),
+                    failurePolicy = FailurePolicies(messengers = FailurePolicy.DENY),
+                ),
+                sessions = plain.sessions.copy(
+                    duration = Duration.ofDays(1),
+                    trustedDuration = Duration.ofDays(7),
+                    sliding = false,
+                ),
+            )
+
+            else -> null
+        }
+    }
+}
 
 /** One invalid field, reported with its YAML path so a reload can print it. */
 data class ConfigProblem(val path: String, val message: String) {

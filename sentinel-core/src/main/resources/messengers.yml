@@ -32,7 +32,8 @@ discord:
 telegram:
   enabled: true
   token: ${SENTINEL_TELEGRAM_TOKEN}
-  bot-username: MyServerGuardBot
+  # For deep links, enter your bot's username without @. Leave empty for manual codes only.
+  bot-username: ""
   audit-chat: -1001234567890
   # Point this at a local Bot API server if you run one.
   api-url: https://api.telegram.org

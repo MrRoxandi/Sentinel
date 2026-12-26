@@ -28,3 +28,18 @@ data class LoginPrompt(
     val actions: List<Decision>,
     val locale: Locale,
 )
+
+/**
+ * A login that passed through an existing session from an address the session was not last
+ * used from. Nothing waits for an answer; a channel may offer "It wasn't me", which calls
+ * [dev.roxandi.sentinel.api.channel.ChannelContext.reportUnrecognizedLogin].
+ */
+data class LoginNotice(
+    val player: PlayerRef,
+    val maskedAddress: String,
+    val geo: String? = null,
+    val server: String? = null,
+    val client: String? = null,
+    val at: Instant,
+    val locale: Locale,
+)

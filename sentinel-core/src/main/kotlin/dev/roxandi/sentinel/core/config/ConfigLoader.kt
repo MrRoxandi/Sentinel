@@ -10,6 +10,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicReference
 import org.spongepowered.configurate.ConfigurationNode
 import org.spongepowered.configurate.yaml.NodeStyle
 import org.spongepowered.configurate.yaml.YamlConfigurationLoader
@@ -34,18 +35,52 @@ class ConfigLoader(
     private val classLoader: ClassLoader = ConfigLoader::class.java.classLoader,
 ) {
 
+    private var startup = emptyMap<String, String?>()
+    @Volatile
+    var pending: List<String> = emptyList()
+        private set
+
+    @Synchronized
+    fun reload(active: AtomicReference<SentinelConfig>, roles: AtomicReference<RolesConfig>? = null): ReloadReport {
+        val result = load()
+        val next = result.config
+        if (!result.ok || next == null) return ReloadReport(result.problems)
+        val rules = roles?.let { RolesConfigLoader(dataDir).load() }
+        if (rules != null && !rules.ok) return ReloadReport(rules.problems)
+        val current = active.get()
+        val restart = mutableListOf<String>()
+        val live = current.liveChanges(next, restart)
+        val files = startupFiles(dataDir)
+        if (files["messengers.yml"] != startup["messengers.yml"]) restart.add("messengers.yml")
+        if (files.filterKeys { it.startsWith("lang/") } != startup.filterKeys { it.startsWith("lang/") }) restart.add("lang/")
+        val applied = buildList {
+            addAll(current.changedSections(live))
+            if (rules != null && rules.config != roles.get()) add("roles.yml")
+        }
+        active.set(live)
+        if (rules != null) roles.set(rules.config)
+        dev.roxandi.sentinel.core.log.Log.debugEnabled = live.debug
+        pending = restart
+        return ReloadReport(applied = applied, pending = restart)
+    }
+
     /** Writes the bundled defaults to [dataDir] when they are absent; never overwrites. */
     fun installDefaults() {
         copyResource("config.yml", dataDir.resolve("config.yml"))
+        // Documentation, not configuration: always the version of the running build.
+        copyResource("config.reference.yml", dataDir.resolve("config.reference.yml"), replace = true)
         copyResource("messengers.yml", dataDir.resolve("messengers.yml"))
         copyResource("roles.yml", dataDir.resolve("roles.yml"))
         copyResource("lang/en.yml", dataDir.resolve("lang/en.yml"))
         copyResource("lang/ru.yml", dataDir.resolve("lang/ru.yml"))
+        if (startup.isEmpty()) startup = startupFiles(dataDir)
     }
 
-    fun load(): ConfigLoadResult {
+    fun load(): ConfigLoadResult = load(requireExplicitStorage = false)
+
+    fun load(requireExplicitStorage: Boolean): ConfigLoadResult {
         val file = dataDir.resolve("config.yml")
-        if (!Files.exists(file)) installDefaults()
+        if (!Files.exists(file) && !requireExplicitStorage) installDefaults()
         if (!Files.exists(file)) {
             return ConfigLoadResult(null, listOf(ConfigProblem("config.yml", "file is missing and could not be written")))
         }
@@ -57,28 +92,49 @@ class ConfigLoader(
                 .build()
                 .load()
         } catch (e: IOException) {
-            return ConfigLoadResult(null, listOf(ConfigProblem("config.yml", "cannot be read: ${e.message}")))
+            return ConfigLoadResult(null, listOf(ConfigProblem("config.yml", "cannot be read: ${e.javaClass.simpleName}")))
         }
 
         val reader = Reader(root)
+        // Configurate can materialize defaults while reading, so check the original nodes first.
+        if (requireExplicitStorage) {
+            val keys = when (root.node("storage", "type").string?.lowercase()) {
+                "sqlite", "h2" -> listOf("type", "file")
+                else -> listOf("type", "host", "port", "database", "username")
+            }
+            for (key in keys) {
+                if (root.node("storage", key).string.isNullOrBlank()) {
+                    reader.problems += ConfigProblem("storage.$key", "required for offline copy")
+                }
+            }
+        }
         val config = reader.config()
         return ConfigLoadResult(config, reader.problems + config.validate())
     }
 
-    private fun copyResource(resource: String, target: Path) {
-        if (Files.exists(target)) return
+    private fun copyResource(resource: String, target: Path, replace: Boolean = false) {
+        if (Files.exists(target) && !replace) return
         val stream = classLoader.getResourceAsStream(resource) ?: return
         Files.createDirectories(target.parent)
-        stream.use { Files.copy(it, target) }
+        runCatching {
+            stream.use { Files.copy(it, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
+        }
     }
 
     private inner class Reader(private val root: ConfigurationNode) {
         val problems = mutableListOf<ConfigProblem>()
 
         fun config(): SentinelConfig {
-            val defaults = SentinelConfig()
+            val preset = string("preset", "").trim().takeUnless { it.isEmpty() }
+            val defaults = preset?.let { name ->
+                Presets.base(name) ?: run {
+                    problems += ConfigProblem("preset", "unknown preset '$name', expected ${Presets.names.joinToString(", ")}")
+                    null
+                }
+            } ?: SentinelConfig()
             return SentinelConfig(
                 configVersion = int("config-version", defaults.configVersion),
+                preset = defaults.preset,
                 debug = bool("debug", defaults.debug),
                 localization = LocalizationConfig(
                     defaultLocale = string("localization.default-locale", defaults.localization.defaultLocale),
@@ -112,10 +168,10 @@ class ConfigLoader(
                 problems += ConfigProblem("storage.type", "unknown type '$type'")
             }
             val rawPassword = string("storage.password", default.password)
+            val name = ENV.matchEntire(rawPassword)?.groupValues?.get(1)
             val password = when {
                 rawPassword.isBlank() -> ""
-                ENV.matches(rawPassword) -> {
-                    val name = ENV.matchEntire(rawPassword)!!.groupValues[1]
+                name != null -> {
                     env(name) ?: run {
                         // The default file ships a placeholder; a single-server sqlite install has no password.
                         if (parsed != null && parsed != StorageType.SQLITE && parsed != StorageType.H2) {
@@ -153,6 +209,7 @@ class ConfigLoader(
                     permissions = strings("authentication.required-for.permissions", default.requiredFor.permissions),
                     groups = strings("authentication.required-for.groups", default.requiredFor.groups),
                 ),
+                staffOnly = bool("authentication.staff-only", default.staffOnly),
                 challengeWhen = ChallengeWhen(
                     noSession = bool("authentication.challenge-when.no-session", default.challengeWhen.noSession),
                     newNetwork = bool("authentication.challenge-when.new-network", default.challengeWhen.newNetwork),
@@ -175,6 +232,7 @@ class ConfigLoader(
             ipv4Prefix = int("sessions.ipv4-prefix", default.ipv4Prefix),
             ipv6Prefix = int("sessions.ipv6-prefix", default.ipv6Prefix),
             maxPerAccount = int("sessions.max-per-account", default.maxPerAccount),
+            notifyNewAddress = bool("sessions.notify-new-address", default.notifyNewAddress),
         )
 
         private fun linking(default: LinkingConfig) = LinkingConfig(
@@ -241,7 +299,7 @@ class ConfigLoader(
         }
 
         private fun failurePolicy(path: String, default: FailurePolicy): FailurePolicy =
-            when (val value = string(path, default.name.lowercase())) {
+            when (val value = string(path, default.name.lowercase().replace('_', '-'))) {
                 "allow" -> FailurePolicy.ALLOW
                 "deny" -> FailurePolicy.DENY
                 "session-only" -> FailurePolicy.SESSION_ONLY

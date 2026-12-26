@@ -95,6 +95,15 @@ open class FakeChannelContext(
 
     override suspend fun linkedRoleSnapshot(player: PlayerRef): LinkedRoleSnapshot =
         LinkedRoleSnapshot(linked = false, linkedSince = null, activeSessions = 0, frozen = false)
+
+    /** "It wasn't me" presses that came from an account linked to the player in [players]. */
+    val unrecognizedLogins = mutableListOf<Pair<UUID, ChannelAccount>>()
+
+    override suspend fun reportUnrecognizedLogin(player: UUID, from: ChannelAccount): Boolean {
+        if (players[from].orEmpty().none { it.player == player }) return false
+        unrecognizedLogins += player to from
+        return true
+    }
 }
 
 /** The player side of an in-game setup: [answer] sees what was shown and types a code. */

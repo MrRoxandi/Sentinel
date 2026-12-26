@@ -1,0 +1,36 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A security problem? Do not open an issue: follow [SECURITY.md](https://github.com/MrRoxandi/Sentinel/blob/main/SECURITY.md).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of /sentinel doctor
+      description: Run it in the console and paste the whole output.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Sentinel, platform (Velocity or Paper) and Java, for example "2.2.0, Velocity 3.4.0, Java 21".
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: The server log around the problem, ideally with /sentinel debug on. Remove tokens and addresses.
+      render: text

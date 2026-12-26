@@ -48,6 +48,7 @@ object Sessions : Table("sentinel_sessions") {
     val createdAt = long("created_at")
     val lastSeenAt = long("last_seen_at")
     val expiresAt = long("expires_at").index()
+    val lastAddress = varchar("last_address", 64).nullable()
 
     override val primaryKey = PrimaryKey(id)
 
@@ -82,6 +83,20 @@ object Bans : Table("sentinel_bans") {
 }
 
 /** Delivered cards, so they can be closed after a restart. */
+object PromptDeliveries : Table("sentinel_prompt_deliveries") {
+    val id = javaUUID("id")
+    val challengeId = javaUUID("challenge_id")
+    val channel = varchar("channel", 48)
+    val externalId = varchar("external_id", 64)
+    val messageRef = varchar("message_ref", 255)
+    val expiresAt = long("expires_at")
+    val owner = varchar("owner_node", 128)
+    val outcome = varchar("outcome", 32).nullable()
+
+    override val primaryKey = PrimaryKey(id)
+}
+
+/** Legacy single-ref journal, read by migration 8. */
 object Prompts : Table("sentinel_prompts") {
     val challengeId = javaUUID("challenge_id")
     val channel = varchar("channel", 48)
@@ -202,6 +217,7 @@ val SCHEMA_TABLES = arrayOf(
     LinkCodes,
     Bans,
     Prompts,
+    PromptDeliveries,
     RecoveryCodes,
     RoleGrants,
     ChannelData,

@@ -18,6 +18,7 @@ channel:
 
 command:
   player-only: "<prefix><red>This command can only be used in game."
+  console-only: "<prefix><red>This command can only be used from the server console."
   no-permission: "<prefix><red>You don't have permission to use this command."
   guild-not-allowed: "<prefix><red>Account changes are only allowed from the configured Discord servers."
   unknown-subcommand: "<prefix><red>Unknown subcommand <white><input></white>."
@@ -32,7 +33,7 @@ command:
     code: "/2fa code <digits>"
     recover: "/2fa recover <code>"
     resend: "/2fa resend"
-    admin: "/sentinel <reload|status|revoke|info|ban|unban|bans|roles>"
+    admin: "/sentinel (reload|status|setup|doctor|revoke|info|ban|unban|bans|roles|bypass)"
     roles: "/sentinel roles sync [player]"
     revoke: "/sentinel revoke <player>"
     info: "/sentinel info <player>"
@@ -40,6 +41,7 @@ command:
     unban: "/sentinel unban <ip|cidr>"
     network: "ip or cidr"
     lang: "/2fa lang <en|ru>"
+    bypass: "sentinel bypass <player> <minutes 1-1440>"
   reload:
     done: "<prefix><green>Configuration reloaded. Applied: <white><applied></white>."
     restart-required: "<prefix><yellow>Restart required for: <white><pending></white>."
@@ -80,10 +82,11 @@ auth:
   timeout: "<prefix><red>The confirmation request expired. Reconnect to try again."
   unavailable: "<prefix><red>Sentinel is temporarily unavailable. Try again later."
   revoked: "<prefix><red>Your sessions were revoked. Reconnect to log in again."
-  no-channel: "<prefix><red>The request could not be delivered to any of your channels.<newline><gray>Open the bot, allow direct messages and reconnect."
+  no-channel: "<prefix><red>The request could not be delivered to any of your channels.<newline><gray>Open the bot, allow direct messages and reconnect. If the messenger is blocked in your region, link a second channel once you are back in."
   grant-failed: "<prefix><red>Could not save the session. Please try again."
 
 waiting:
+  channel-unavailable: "<prefix><yellow><white><channels></white> could not be reached; the request went to your other channels."
   code-hint: "<prefix><gray>You can also type <white>/2fa code 123456</white> from your authenticator app."
   code-accepted: "<prefix><green>Code accepted."
   code-invalid: "<prefix><red>Wrong or already used code."
@@ -129,6 +132,14 @@ prompt:
   second-denied: "Denied by a second admin"
   decided-elsewhere: "Already decided in another channel"
 
+# Sent when a session lets a player in from a new address; nothing waits for an answer.
+notice:
+  title: "Login from a new address"
+  time: "Time"
+  not-me: "It wasn't me"
+  frozen: "The account is frozen and every session has ended. Change your password, then unfreeze it with /unfreeze."
+  freeze-reason: "Login reported as not yours via <channel>"
+
 session:
   header: "<prefix><gray>Active sessions: <white><count></white>"
   trusted: "trusted"
@@ -166,7 +177,9 @@ history:
     login.banned: "Banned"
     login.frozen: "Frozen"
     login.grant-failed: "Grant failed"
+    login.bypass: "Emergency bypass"
     sessions.revoked: "Sessions revoked"
+    account.frozen: "Account frozen"
 
 status:
   header: "<prefix><gray>2FA status for <white><player></white>"
@@ -206,10 +219,67 @@ admin:
   addons-none: "<prefix><gray>No addons are installed."
   freeze-done: "<prefix><green>Account <white><player></white> frozen."
   unfreeze-done: "<prefix><green>Account <white><player></white> unfrozen."
+  bypass-done: "<prefix><yellow><white><player></white> may log in without a second factor for <white><minutes></white> min. This is recorded in the audit log."
   stolen-done: "<prefix><green>Account <white><player></white> marked stolen: sessions revoked, network banned."
   roles-synced: "<prefix><green>Roles synced for <white><player></white>: <green>+<added></green> / <red>-<removed></red>."
   audit-header: "<prefix><gray>Recent events for <white><player></white>:"
   audit-entry: "<gray><date> <white><action></white> <dark_gray>by</dark_gray> <white><actor></white>"
+
+setup:
+  choose: "<prefix><gray>Choose a bot: /sentinel setup discord, /sentinel setup telegram or /sentinel setup vk. Never enter a token here."
+  usage: "<prefix><red>Usage: /sentinel setup [discord|telegram|vk] [test]. Do not enter a token or recipient."
+  disabled: "<prefix><yellow>In config.yml, include <channel> in channels.order and remove it from channels.disabled. Restart and run /sentinel setup <channel> again."
+  configure: "<prefix><yellow>In messengers.yml, enable <channel> and set <channel>.token to <env>.<newline>Discord: set your server IDs in guilds and allowed-guilds. Telegram: set bot-username without @ for deep links. VK: set your community ID in group-id.<newline>Set the variable in the service environment, restart and run /sentinel setup <channel> again."
+  unavailable: "<prefix><yellow>The <channel> bot is not ready for notifications. Run /sentinel doctor and check the bot credentials, permissions and startup log on the node running the bot."
+  console: "<prefix><green>The <channel> bot is ready. In game, use /link <channel> if needed, then /sentinel setup <channel> test."
+  link: "<prefix><gray>The <channel> bot is ready. Use /link <channel> and finish linking with the bot. Then run /sentinel setup <channel> test."
+  private: "<prefix><yellow>This link is not a private user account. Link <channel> in a direct message to the bot before testing."
+  muted: "<prefix><yellow>Notifications are off for this link. Enable them in <channel> before testing."
+  ready: "<prefix><green>The <channel> bot is ready and linked. Run /sentinel setup <channel> test to request a private test message."
+  requested: "<prefix><gray>Test requested. Check your messages in <channel>."
+  failed: "<prefix><red>The <channel> check failed or timed out. Check private messages and run /sentinel doctor."
+  message: "Sentinel setup test. This is not a login request. No action is needed."
+
+doctor:
+  code: "<dark_gray>[<finding_code>]</dark_gray> "
+  export: "<line>"
+  metrics-ok: "<green>OK</green> Metrics listener started."
+  metrics-down: "<red>ERROR</red> Metrics listener failed to start. Check the bind settings."
+  restart-required: "<yellow>WARN</yellow> Restart required: <pending>."
+  outcomes: "<gray>Challenges: approved <approved>, denied <denied>, banned <banned>, expired <expired>, cancelled <cancelled>, disconnected <disconnected>."
+  timeouts: "<gray>Timeouts: gate <gate>, challenge <challenge>, second approval <approval>, grant <grant>, setup <setup>, dialog <dialog>, channel start <channel>, delivery <delivery>."
+  cluster-leader: "<green>OK</green> Cluster leader; this node runs the bots."
+  cluster-follower: "<green>OK</green> Cluster follower; bots run on the leader."
+  geoip-ok: "<green>OK</green> Country database loaded."
+  geoip-missing: "<yellow>WARN</yellow> Country checks requested but GeoIP is unavailable."
+  auth-enabled: "<green>OK</green> Authentication checks enabled."
+  channel-missing: "<red>ERROR</red> <channel> is enabled but not registered. Check startup and cluster leadership."
+  integration-ready: "<green>OK</green> Primary authentication integration registered."
+  hold-backend: "<green>OK</green> Waiting backend registered."
+  header: "<prefix><gray>Sentinel doctor"
+  summary: "<gray>Errors: <white><errors></white>, warnings: <white><warnings></white>."
+  database-ok: "<green>OK</green> <gray>Database <white><type></white> answers."
+  database-failed: "<red>ERROR</red> <gray>Database <white><type></white> does not answer. Check <white>storage</white> in config.yml."
+  token-missing: "<red>ERROR</red> <gray><white><channel></white> is enabled in messengers.yml without a token (is the environment variable set?)."
+  observation: "<yellow>WARN</yellow> <gray>OBSERVATION: fresh setup. Required unlinked players may enter. Configure a channel and restart."
+  mode-ready: "<green>OK</green> <gray>READY: at least one authentication channel is ready."
+  channel-starting: "<yellow>WARN</yellow> <gray><channel> is connecting. Check connectivity if this persists."
+  mode-starting: "<yellow>WARN</yellow> <gray><mode>: channels are starting. Enforcement is active. Retry shortly."
+  mode-unavailable: "<red>ERROR</red> <gray><mode>: no ready authentication channel. Enforcement is active. Check credentials and connectivity."
+  channel-ok: "<green>OK</green> <gray><white><channel></white> is connected."
+  channel-down: "<red>ERROR</red> <gray><white><channel></white> is <white><status></white>. Check the token and the bot permissions (Discord: the server members intent); the log has the reason."
+  auth-disabled: "<yellow>WARN</yellow> <gray>MAINTENANCE: authentication.enabled is false. Nobody is asked for a second factor."
+  policy-allow: "<yellow>WARN</yellow> <gray><white><path></white> is allow: players get in when that dependency fails."
+  four-eyes: "<red>ERROR</red> <gray>four-eyes needs discord.service-channel and discord.admin-roles in messengers.yml; those logins fail."
+  hold-limbo: "<green>OK</green> <gray>LimboAPI holds challenged players inside the proxy."
+  hold-server: "<green>OK</green> <gray>Challenged players wait on <white><server></white>."
+  hold-missing: "<red>ERROR</red> <gray>No place to hold a challenged player: install LimboAPI or set authentication.waiting-server to a server from velocity.toml."
+  forwarding-ok: "<green>OK</green> <gray>Player info forwarding: <white><mode></white>."
+  forwarding-none: "<yellow>WARN</yellow> <gray>player-info-forwarding-mode is none: backends see the proxy address and offline UUIDs. Use modern."
+  offline-unprotected: "<yellow>WARN</yellow> <gray>Offline mode without LimboAuth or AuthMe: anyone can join under any name, and Sentinel protects only linked accounts."
+  integration: "<green>OK</green> <gray>Primary authentication: <white><name></white>."
+  dialog-ok: "<green>OK</green> <gray>Login dialogs available for linked players."
+  dialog-fallback: "<yellow>WARN</yellow> <gray>Challenges use the in-world freeze. Check dialog support, primary login and four-eyes."
 
 # Reasons written to sentinel_bans and shown by the admin commands.
 ban:

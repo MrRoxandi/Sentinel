@@ -1,0 +1,16 @@
+config-version: 1
+preset: network
+storage:
+  type: postgresql
+  host: localhost
+  port: 5432
+  database: sentinel
+  username: sentinel
+  password: ${SENTINEL_DB_PASSWORD}
+authentication:
+  staff-only: true
+  required-for:
+    permissions: [sentinel.require]
+    groups: [staff]
+channels:
+  order: [telegram]

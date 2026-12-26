@@ -1,8 +1,35 @@
 # Roles and groups
 
-Reference for `roles.yml`. Role sync runs on **Velocity only**; Paper ignores this file. The `group`, `permission` and `placeholder` conditions are
+Sentinel 2.2, **Velocity only**; Paper ignores this file. Requires a connected
+Discord bot with role management rights. Expect the configured roles to appear
+after `/sentinel roles sync <player>`. The `group`, `permission` and `placeholder` conditions are
 evaluated through the LuckPerms and MiniPlaceholders bridges on Velocity; PlaceholderAPI on
 Paper is not supported.
+
+## Fields
+
+Every field below uses `/sentinel reload` on Velocity, independent of preset.
+The next reconciliation uses the new rules; a timer already sleeping can finish
+its old interval. Review removals before syncing. The shipped file has example
+groups, rules and nickname changes; the table shows defaults **when omitted**.
+
+| YAML path | Default | Values and effect |
+| --- | --- | --- |
+| `sync-interval` | `6h` | Positive [duration](config.md) between background reconciliations. |
+| `direction` | `game-to-discord` | `game-to-discord` or `both`; only `both` permits reverse mutations. |
+| `nickname.enabled` | `false` | `true` or `false`; enable nickname changes (Manage Nicknames required). |
+| `nickname.format` | `{minecraft}` | Nonblank text with `{minecraft}` and/or `{discord}` substitutions. |
+| `nickname.guilds` | `[]` | List of quoted Discord guild IDs to update. |
+| `groups.<name>.roles` | `[]` | Role map or list of maps; reusable Discord targets. |
+| `groups.<name>.inherit` | `[]` | List of other defined mapping names; cycles rejected. |
+| `rules[].when` | required per rule | One [condition](#conditions); `any`/`all` take lists, `not` takes one condition. |
+| `rules[].give`, `rules[].take` | `[]` | Map, mapping name or mixed list; add or subtract matching targets. |
+| `reverse[].role` | required per entry | One role map; its presence controls a LuckPerms group. |
+| `reverse[].group` | required per entry | Nonblank LuckPerms group name that can be added **or removed**. |
+
+`groups` defaults to `{}`, `rules` and `reverse` to `[]`. Every role map
+requires both `guild` and `role` (quoted decimal Discord IDs, no defaults).
+For example `groups.member.roles[0].guild` identifies the destination guild.
 
 ## Goals
 
@@ -139,8 +166,8 @@ Semantics:
    a game-side group never becomes permanent through the round trip.
 5. If the member cannot be read (bot offline, member left), nothing is changed.
 
-The group is still a LuckPerms group: access rules (`access.servers`) and `required-for`
-groups use the normal LuckPerms data. The reverse direction requires the group mutations
+The group is still a LuckPerms group. For `required-for`, verify that the effective
+`group.<name>` permission is granted. The reverse direction requires the group mutations
 through the LuckPerms bridge.
 
 ## Bridges

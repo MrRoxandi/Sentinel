@@ -19,8 +19,15 @@ data class SentinelAccount(
 sealed interface SentinelEvent {
     data class Linked(val player: UUID, val channel: ChannelId) : SentinelEvent
     data class Unlinked(val player: UUID, val channel: ChannelId) : SentinelEvent
-    data class LoginApproved(val player: UUID, val via: ChannelId) : SentinelEvent
-    data class LoginDenied(val player: UUID, val via: ChannelId, val banned: Boolean) : SentinelEvent
+    /** Session persisted and verification committed, not proof of admission. [via] is the player's factor. */
+    data class LoginApproved(val player: UUID, val via: ChannelId, val secondVia: ChannelId?) : SentinelEvent {
+        constructor(player: UUID, via: ChannelId) : this(player, via, null)
+    }
+
+    /** Accepted denial by [secondVia] if present, otherwise [via]. [banned] means a ban was requested. */
+    data class LoginDenied(val player: UUID, val via: ChannelId, val banned: Boolean, val secondVia: ChannelId?) : SentinelEvent {
+        constructor(player: UUID, via: ChannelId, banned: Boolean) : this(player, via, banned, null)
+    }
     data class SessionsRevoked(val player: UUID, val actor: String) : SentinelEvent
 }
 
@@ -30,8 +37,11 @@ interface SentinelApi {
 
     suspend fun isLinked(player: UUID, channel: ChannelId? = null): Boolean
 
-    /** Current connection only, no database round trip. */
+    /** Sentinel admitted this connection, including session reuse, exemption, bypass or fail-open. */
     fun isVerified(player: UUID): Boolean
+
+    /** A fresh challenge was approved and its session granted on this connection. */
+    fun completedTwoFactor(player: UUID): Boolean = false
 
     suspend fun revokeSessions(player: UUID, actor: String)
 

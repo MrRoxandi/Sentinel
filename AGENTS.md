@@ -5,7 +5,8 @@ lives in [docs/development/design.md](docs/development/design.md); keep it in sy
 
 ## Language
 
-- Code, comments, commit messages, README and docs are written in English.
+- Code, comments, commit messages, README and docs are written in English. The one exception
+  is `README.ru.md`, a Russian translation of `README.md`: change both together.
 - Translations exist only in `sentinel-core/src/main/resources/lang/*.yml`. English is the
   canonical file: the shipped locales must contain every key, while a translation added by
   a server may be partial and falls back to `lang/en.yml`.
