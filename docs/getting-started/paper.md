@@ -4,9 +4,7 @@
 console, LuckPerms for Bukkit, two non-op accounts and a private test server.
 **Result:** staff must link; other players can opt in. SQLite stays on this host.
 
-1. Stop Paper. Put the packaged `Sentinel-Paper-<version>.jar` in `plugins/` alongside
-   LuckPerms. Replace `<version>` with the exact candidate version including any suffix;
-   for example a build tagged `2.2.0-rc.1` would use `Sentinel-Paper-2.2.0-rc.1.jar`.
+1. Stop Paper. Put `Sentinel-Paper-2.2.0.jar` in `plugins/` alongside LuckPerms.
    Use one platform JAR, never a `-plain` build.
 2. Follow [Telegram and files](../../examples/2.2/README.md#telegram-and-files) with
    `recipe=paper`, `data=plugins/Sentinel`. The [live config](../../examples/2.2/paper/config.yml)

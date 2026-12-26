@@ -7,10 +7,9 @@ skip 2FA even with voluntary links.
 
 ## Prepare the network
 
-1. With traffic closed, stop the proxy and backends. Install the packaged
-   `Sentinel-Velocity-<version>.jar` (exact candidate suffix, never `-plain`) and
-   LuckPerms in the **proxy** `plugins/`. For example, version `2.2.0-rc.1` would
-   produce `Sentinel-Velocity-2.2.0-rc.1.jar`. Install no Sentinel JAR on backends.
+1. With traffic closed, stop the proxy and backends. Install `Sentinel-Velocity-2.2.0.jar`
+   and LuckPerms in the **proxy** `plugins/`. Never use a `-plain` build.
+   Install no Sentinel JAR on backends.
 2. Merge these keys into `velocity.toml` (top-level keys before tables). Example:
    all processes share a host, with distinct loopback ports.
 

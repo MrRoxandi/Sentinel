@@ -6,6 +6,17 @@ All notable changes to Sentinel are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-26
+
+Before upgrading from 2.1, stop all writers and back up the database, plugin data
+(including `secret.key`) and jars together. The database schema upgrades automatically.
+See [upgrade and rollback](https://github.com/MrRoxandi/Sentinel/blob/v2.2.0/docs/administration/upgrade.md).
+
+Automated builds and database tests passed. Real player logins and live messenger
+flows have not been verified for this release. Check the
+[compatibility matrix](https://github.com/MrRoxandi/Sentinel/blob/v2.2.0/docs/getting-started/compatibility.md)
+and test staff and regular accounts before enabling enforcement.
+
 ### Added
 
 - Observation is limited to fresh setup. Configured deployments keep enforcing through
@@ -123,6 +134,7 @@ First release of the Kotlin rewrite.
 - Accounts with a linked channel cannot change links before the login passed 2FA, and a held
   player cannot run `/sentinel` commands.
 
-[Unreleased]: https://github.com/MrRoxandi/Sentinel/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/MrRoxandi/Sentinel/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/MrRoxandi/Sentinel/releases/tag/v2.2.0
 [2.1.0]: https://github.com/MrRoxandi/Sentinel/releases/tag/v2.1.0
 [2.0.0]: https://github.com/MrRoxandi/Sentinel/releases/tag/v2.0.0

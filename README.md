@@ -12,7 +12,7 @@ online-mode authentication or your offline-mode password plugin. Sentinel adds a
 | One standalone server | [Paper: put Sentinel-Paper on the server](docs/getting-started/installation.md#paper) |
 | A network behind a proxy | [Velocity: put Sentinel-Velocity on the proxy](docs/getting-started/installation.md#velocity) |
 
-**2.2 quick start — expected behavior, pending release.** Check [platform and Java versions](docs/getting-started/compatibility.md)
+**2.2 quick start.** Check [platform and Java versions](docs/getting-started/compatibility.md)
 and use the docs at your [release tag](https://github.com/MrRoxandi/Sentinel/releases).
 Have a bot, a test admin and independent console access ready.
 
@@ -37,7 +37,7 @@ Have a bot, a test admin and independent console access ready.
 ## Comparing login plugins
 
 Sentinel adds 2FA **after** primary login. If you also need password registration,
-Login+ documents both in one plugin. Sentinel 2.2 is pending release.
+Login+ documents both in one plugin.
 
 | Plugin | Login and second factors | Proxy installation | Bot outage | Discord roles | License |
 | --- | --- | --- | --- | --- | --- |

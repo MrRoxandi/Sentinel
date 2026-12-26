@@ -13,7 +13,7 @@ Login+, SyncShield, Discord2FA or Core2FA.
 
 ## Sentinel
 
-**2.2 pending release · [GPL-3.0-or-later](../../LICENSE).** Keep your
+**2.2 · [GPL-3.0-or-later](../../LICENSE).** Keep your
 [primary login](primary-auth.md). Sentinel adds [Discord, Telegram or VK](../configuration/messengers.md)
 or the [TOTP add-on](../features/totp.md). Install on [standalone Paper or the Velocity proxy](installation.md),
 not on each backend. [Velocity cluster mode](../features/cluster.md) uses a shared
